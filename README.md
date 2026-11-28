@@ -13,22 +13,57 @@ tile server to run.
 
 Host: `maps.nyuchi.com` (owner-confirmed). It is configuration, not code:
 `PUBLIC_BASE_URL` in `wrangler.jsonc`. The route is commented out until the
-owner provisions the DNS record.
+owner provisions the DNS record, so nothing is served until then.
+
+## The map
+
+`GET /` is a map for people: all of Africa (with Madagascar and the nearby islands) and
+South East Asia, in a light and a dark style. It follows the system colour scheme, remembers a
+manual choice in `localStorage` (no cookies), and has zoom, rotate, locate-me
+and scale controls. The credits shown on it come from the TileJSON, never from
+the page. It is mobile-first and keyboard accessible, and follows the Bundu
+floor (45px touch targets, 24px on desktop, 17px body on touch). There is no
+search box: a geocoder would need a third-party service or a gazetteer this
+Worker does not have, so it is left out.
+
+MapLibre GL JS (pinned, BSD-3-Clause) is vendored and served by the Worker
+itself, so a visitor's browser contacts no other host. The page ships with a
+strict Content-Security-Policy (`self` only, a worker, `data:` icons).
+
+To use the same map in your own app, point MapLibre at the style (the origin
+must be in `ALLOWED_ORIGINS`):
+
+```js
+new maplibregl.Map({
+  container: "map",
+  style: "https://maps.nyuchi.com/v1/styles/light.json", // or dark.json
+});
+```
+
+`/` is the developer dashboard, built with Astro from [`site/`](site/) on the
+Mzizi Dashboard Standard (`@bundu/ui`); `public/` is generated from it (see
+Development) and committed. Pages: Overview, Explorer (the live map, the page
+this section used to describe), Embed builder, Endpoints, Docs and Status. Keys
+and usage are not built here: they live in the Nyuchi Console. The map pages are
+not framed (`frame-ancestors 'none'`); `/embed/` is the one page other sites may
+frame, and only the origins in `ALLOWED_ORIGINS` (plus this site) may.
 
 ## Routes
 
 These are the routes the first slice serves today. The contract that will replace the tile routes, written from OGC API - Tiles (decided, not built), is [docs/tile-contract.md](docs/tile-contract.md).
 
-| Route                                                            | What it serves                                                        |
-| ---------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `GET /health`                                                    | Liveness, answered at the edge                                        |
-| `GET /openapi.json`                                              | The OpenAPI 3.1 contract ([`openapi/`](openapi/))                     |
-| `GET /v1/tiles.json`                                             | TileJSON 3.0.0 for the archive, with the credits                      |
-| `GET /v1/tiles/{z}/{x}/{y}.mvt`                                  | One tile (the extension follows the archive's tile type)              |
-| `GET /v1/sources/{id}/tiles.json`, `.../tiles/{z}/{x}/{y}.{ext}` | Any further registered tile source (none ships yet; see architecture) |
-| `GET /v1/styles/{light,dark}.json`                               | MapLibre styles that reference only our tiles, fonts, icons           |
-| `GET /v1/fonts/{stack}/{range}.pbf`                              | Glyph PBFs from the bucket                                            |
-| `GET /v1/sprites/{name}[@2x].{json,png}`                         | Sprite index and sheets from the bucket                               |
+| Route                                                                         | What it serves                                                               |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `GET /`, `/explorer/`, `/endpoints/`, `/embed-builder/`, `/docs/`, `/status/` | The dashboard pages (HTML), with `/assets/*`, `/favicon*.png`, `/robots.txt` |
+| `GET /embed/`                                                                 | The embeddable map, framed only by `ALLOWED_ORIGINS` and this site           |
+| `GET /health`                                                                 | Liveness, answered at the edge                                               |
+| `GET /openapi.json`                                                           | The OpenAPI 3.1 contract ([`openapi/`](openapi/))                            |
+| `GET /v1/tiles.json`                                                          | TileJSON 3.0.0 for the archive, with the credits                             |
+| `GET /v1/tiles/{z}/{x}/{y}.mvt`                                               | One tile (the extension follows the archive's tile type)                     |
+| `GET /v1/sources/{id}/tiles.json`, `.../tiles/{z}/{x}/{y}.{ext}`              | Any further registered tile source (none ships yet; see architecture)        |
+| `GET /v1/styles/{light,dark}.json`                                            | MapLibre styles that reference only our tiles, fonts, icons                  |
+| `GET /v1/fonts/{stack}/{range}.pbf`                                           | Glyph PBFs from the bucket                                                   |
+| `GET /v1/sprites/{name}[@2x].{json,png}`                                      | Sprite index and sheets from the bucket                                      |
 
 Behaviour worth knowing:
 
@@ -68,14 +103,38 @@ this first slice; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 | Name              | Kind    | What it is                                                               |
 | ----------------- | ------- | ------------------------------------------------------------------------ |
-| `MAPS_BUCKET`     | binding | The R2 bucket (placeholder name in `wrangler.jsonc`, not created)        |
+| `MAPS_BUCKET`     | binding | The R2 bucket `nyuchi-maps` (tiles, fonts and sprites)                   |
+| `ASSETS`          | binding | Static assets (`public/`: the map page, MapLibre, bundles)               |
 | `RATE_LIMITER`    | binding | Workers rate limiting, 600 requests a minute per client IP               |
 | `PUBLIC_BASE_URL` | var     | Public origin for URLs in TileJSON and styles; `https://maps.nyuchi.com` |
 | `ALLOWED_ORIGINS` | var     | Comma-separated CORS origins; `https://*.example.com` matches subdomains |
 | `TILES_VERSION`   | var     | Part of the edge cache key; bump and deploy when the archive is replaced |
 | `TILES_KEY`       | var     | Object key of the archive, `tiles/nyuchi-maps.pmtiles`                   |
 
-There are no secrets. `workers_dev` and preview URLs are off, no route is
+Origin authentication for `/v1` (off by default; see
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#origin-authentication)):
+
+| Name                         | Kind   | What it is                                                                                             |
+| ---------------------------- | ------ | ------------------------------------------------------------------------------------------------------ |
+| `ORIGIN_AUTH`                | var    | `off` (default), `log` (verify and count, never reject) or `enforce` (`401` without a valid signature) |
+| `ORIGIN_AUTH_KEYS`           | secret | Verification keys, `kid:secret,kid:secret`; set with `wrangler secret put`, never in the file          |
+| `ORIGIN_AUTH_WINDOW_SECONDS` | var    | Optional. Credential lifetime and allowed clock skew, 5 to 300, default 60                             |
+
+On-demand regions (off unless `ONDEMAND_REGIONS` is `on`; see
+[docs/ondemand-regions.md](docs/ondemand-regions.md)):
+
+| Name                                                                                                                                               | Kind    | What it is                                                                     |
+| -------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------ |
+| `DEMAND`                                                                                                                                           | binding | Durable Object (SQLite) `DemandLedger`: demand, caps, the builder's work queue |
+| `ONDEMAND_REGIONS`                                                                                                                                 | var     | `on` enables regions; unset or anything else leaves the Worker as it was       |
+| `BUILDER_TOKEN`                                                                                                                                    | secret  | Bearer token of the region builder; unset disables `/internal/v1/regions`      |
+| `MANIFEST_KEY`, `MANIFEST_TTL_SECONDS`                                                                                                             | var     | Manifest object (`tiles/regions.json`) and its in-memory lifetime (60)         |
+| `FALLBACK_MODE`, `UPSTREAM_ALLOWED_HOST`, `UPSTREAM_TILES_PER_DAY`, `FALLBACK_TIMEOUT_MS`                                                          | var     | Optional single-tile read from the planet build; default is a short `204`      |
+| `DEMAND_MIN_TILES`, `DEMAND_IP_CELLS_PER_DAY`, `DEMAND_IP_HITS_PER_DAY`, `DEMAND_NEW_CELLS_PER_DAY`, `DEMAND_MAX_PENDING`, `DEMAND_REQUIRE_ORIGIN` | var     | Abuse caps (defaults in the design doc)                                        |
+
+The secrets are `ORIGIN_AUTH_KEYS` (only once `ORIGIN_AUTH` is `log` or
+`enforce`) and `BUILDER_TOKEN` (only once regions are enabled).
+`workers_dev` and preview URLs are off, no route is
 enabled and observability is on. `ALLOWED_ORIGINS` in `wrangler.jsonc` is the
 production list only; for `wrangler dev` copy `.dev.vars.example` to `.dev.vars`
 to add `http://localhost:3000`. Nothing in this repo creates a bucket, a DNS record or a deployment.
@@ -84,6 +143,8 @@ Bucket layout:
 
 ```text
 tiles/nyuchi-maps.pmtiles
+tiles/regions.json                    on-demand regions: the manifest (written by the ledger)
+tiles/regions/{cell}-{build}.pmtiles  on-demand regions: one archive per z6 cell
 fonts/OFL.txt                         copy of licenses/OFL-1.1-Noto-Sans.txt
 fonts/{font name}/{range}.pbf         the stacks the styles use:
     Noto Sans Regular, Noto Sans Medium, Noto Sans Italic,
@@ -91,23 +152,27 @@ fonts/{font name}/{range}.pbf         the stacks the styles use:
 sprites/{light,dark}[@2x].{json,png}
 ```
 
-To produce a small regional archive (Zimbabwe plus a few cities) see
-[`scripts/build-extract.md`](scripts/build-extract.md).
+To produce the Africa and South East Asia archive see
+[`scripts/build-extract.md`](scripts/build-extract.md) (about 7.8 GB at
+maximum zoom 14, measured from the real extract).
 
 ## Development
 
 ```sh
 npm ci
+npm ci --prefix site   # Astro, for the dashboard only
 npm test            # Workers Vitest suite, stubbed R2 and rate limiter
 npm run typecheck
-npm run build       # wrangler deploy --dry-run: bundles, deploys nothing
+npm run build       # check:web, then wrangler deploy --dry-run: deploys nothing
+npm run build:web   # regenerate public/ from site/ (Astro) and the pinned maplibre-gl
+npm run check:web   # fail if public/ is stale (part of build, so part of CI)
 npm run dev         # wrangler dev (needs a local R2 archive)
 ```
 
 Tests include `test/encoding.test.ts`, which runs the real Worker entry in
 workerd. To check double compression by hand against a local archive (put one in
 the simulated bucket with
-`npx wrangler r2 object put nyuchi-maps-placeholder/tiles/nyuchi-maps.pmtiles --file x.pmtiles --local`):
+`npx wrangler r2 object put nyuchi-maps/tiles/nyuchi-maps.pmtiles --file x.pmtiles --local`):
 
 ```sh
 npx wrangler dev
@@ -116,6 +181,11 @@ gzip -t t.gz                      # exits 0: gzip exactly once
 gzip -dc t.gz | gzip -t           # must FAIL ("not in gzip format"): the tile is not gzipped twice
 ```
 
+For `wrangler dev`, set `PUBLIC_BASE_URL=http://localhost:8787` (see
+`.dev.vars.example`): the style URLs are built from it and the page's CSP only
+allows its own origin. `/` then shows the map once the bucket holds an archive,
+sprites and fonts.
+
 Tests run inside workerd with
 [`@cloudflare/vitest-pool-workers`](https://developers.cloudflare.com/workers/testing/vitest-integration/).
 They build small PMTiles v3 archives in memory, so they cover the real
@@ -123,7 +193,8 @@ directory format without any map data. `.npmrc` sets `legacy-peer-deps`.
 
 ## CI and releases
 
-- `ci.yml`: tests, typecheck and a build dry run. Actions are pinned to commit
+- `ci.yml`: tests, typecheck and a build dry run (which also checks that the
+  committed `public/` matches `web/` and the pinned MapLibre). Actions are pinned to commit
   SHAs.
 - `lint.yml`: the org lint gate (actionlint, JSON validity, prettier,
   markdownlint, yamllint), the identical caller from `nyuchi/.github`.

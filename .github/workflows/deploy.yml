@@ -1,5 +1,5 @@
 # Deploys the Worker to Cloudflare from GitHub Actions: on every push to
-# `main` (the release merge from `staging`) and by hand. Never on pull
+# `main` and by hand. Never on pull
 # requests, so no PR can reach the deploy credentials.
 #
 # The same test, typecheck and bundle checks as ci.yml run first; the deploy
@@ -9,7 +9,8 @@
 #
 # Until the owner has created the R2 bucket (and put its real name in
 # wrangler.jsonc) a deploy fails at the bucket binding: that is intended.
-# The maps.nyuchi.com route is NOT enabled in wrangler.jsonc and workers_dev
+# The deploy ships the committed public/ (the map page); `npm run build`
+# first checks it is up to date. The maps.nyuchi.com route is NOT enabled in wrangler.jsonc and workers_dev
 # is off, so a deployed Worker has no public URL until the route is turned
 # on; the smoke test then needs SMOKE_TEST_URL and is skipped without it.
 
@@ -45,6 +46,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci
+      - run: npm ci --prefix site
       - run: npm test
       - run: npm run typecheck
       # Bundles the Worker exactly as a deploy would, without deploying.
@@ -106,6 +108,10 @@ jobs:
             echo "::warning::No public URL to smoke test (route not enabled, workers_dev off). Set SMOKE_TEST_URL once the route is live."
             exit 0
           fi
+          # wrangler reports a custom domain as "maps.nyuchi.com (custom domain)",
+          # not a URL: keep the first word and add the scheme when it is missing.
+          BASE_URL="${BASE_URL%% *}"
+          case "$BASE_URL" in http://*|https://*) ;; *) BASE_URL="https://${BASE_URL}" ;; esac
           BASE_URL="${BASE_URL%/}"
           echo "Smoke testing ${BASE_URL}/health"
 
