@@ -1,0 +1,62 @@
+/**
+ * Nyuchi Maps origin, Rust (workers-rs). Same API contract as the TypeScript
+ * Worker in /wrangler.jsonc, deployed ALONGSIDE it as `nyuchi-maps-rs`: it
+ * reads the same R2 bucket (read only here, except the region ledger it owns
+ * after a flip) and has its own Durable Object, rate limit namespace and
+ * secrets. Nothing here touches the TypeScript Worker or its route.
+ *
+ * THE LOCAL VARIANT: its own demand ledger (Durable Object), for the parity run
+ * and tests. The deployed configuration is wrangler.jsonc.
+ *
+ * Build first: `cd rust/crates/maps-worker && worker-build --release`
+ * (docs/rust-origin.md); this file does not build, so a deploy ships exactly
+ * what the tests ran against.
+ */
+{
+  "$schema": "../../../node_modules/wrangler/config-schema.json",
+  "name": "nyuchi-maps-rs-local",
+  "main": "build/worker/shim.mjs",
+  "compatibility_date": "2026-08-01",
+
+  // Reachable on its workers.dev URL for parity checks; the production
+  // hostname is switched by a separate, revertible step (rust/README.md).
+  "workers_dev": true,
+  "preview_urls": false,
+
+  // The same files as the TypeScript Worker serves: public/ is committed.
+  "assets": {
+    "directory": "../../../public",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+  },
+
+  "vars": {
+    "PUBLIC_BASE_URL": "https://maps.nyuchi.com",
+    "ALLOWED_ORIGINS": "https://weather.mukoko.com,https://weatherstations.nyuchi.com",
+    "ORIGIN_AUTH": "log",
+    "ONDEMAND_REGIONS": "on",
+    "TILES_KEY": "tiles/nyuchi-maps.pmtiles",
+    "TILES_VERSION": "2",
+  },
+
+  "r2_buckets": [{ "binding": "MAPS_BUCKET", "bucket_name": "nyuchi-maps" }],
+
+  // Its own namespace id: ids are unique in the account (7402 is the
+  // TypeScript Worker's, 1001 the Mukoko API's).
+  "ratelimits": [
+    {
+      "name": "RATE_LIMITER",
+      "namespace_id": "7412",
+      "simple": { "limit": 1800, "period": 60 },
+    },
+  ],
+
+  "durable_objects": {
+    "bindings": [{ "name": "DEMAND", "class_name": "DemandLedger" }],
+  },
+  "migrations": [
+    { "tag": "v1-demand-ledger", "new_sqlite_classes": ["DemandLedger"] },
+  ],
+
+  "observability": { "enabled": true },
+}

@@ -11,3 +11,7 @@ docs/prototype/dist/
 docs/prototype/.astro/
 docs/prototype/public/vendor/
 docs/prototype/public/data/
+
+# Rust origin (rust/): build output.
+rust/target/
+rust/crates/maps-worker/build/

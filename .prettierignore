@@ -36,3 +36,10 @@ public/
 # The dashboard's build output and Astro's generated types.
 site/dist/
 site/.astro/
+
+# Rust origin: generated golden files (scripts/gen-rust-golden.mjs prints them
+# exactly as JSON.stringify does, which is what the parity check compares) and
+# build output.
+rust/crates/maps-core/golden/
+rust/target/
+rust/crates/maps-worker/build/

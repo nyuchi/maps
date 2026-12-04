@@ -1,0 +1,70 @@
+/**
+ * Nyuchi Maps origin, Rust (workers-rs). Same API contract as the TypeScript
+ * Worker in /wrangler.jsonc, deployed ALONGSIDE it as `nyuchi-maps-rs`: it
+ * reads the same R2 bucket (read only here, except the region ledger it owns
+ * after a flip) and has its own Durable Object, rate limit namespace and
+ * secrets. Nothing here touches the TypeScript Worker or its route.
+ *
+ * Build first: `cd rust/crates/maps-worker && worker-build --release`
+ * (docs/rust-origin.md); this file does not build, so a deploy ships exactly
+ * what the tests ran against.
+ */
+{
+  "$schema": "../../../node_modules/wrangler/config-schema.json",
+  "name": "nyuchi-maps-rs",
+  "main": "build/worker/shim.mjs",
+  "compatibility_date": "2026-08-01",
+
+  // Reachable on its workers.dev URL for parity checks; the production
+  // hostname is switched by a separate, revertible step (rust/README.md).
+  "workers_dev": true,
+  "preview_urls": false,
+
+  // The same files as the TypeScript Worker serves: public/ is committed.
+  "assets": {
+    "directory": "../../../public",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+  },
+
+  "vars": {
+    "PUBLIC_BASE_URL": "https://maps.nyuchi.com",
+    "ALLOWED_ORIGINS": "https://weather.mukoko.com,https://weatherstations.nyuchi.com",
+    "ORIGIN_AUTH": "log",
+    "ONDEMAND_REGIONS": "on",
+    "TILES_KEY": "tiles/nyuchi-maps.pmtiles",
+    "TILES_VERSION": "2",
+    "LEDGER_BACKEND": "legacy",
+  },
+
+  "r2_buckets": [{ "binding": "MAPS_BUCKET", "bucket_name": "nyuchi-maps" }],
+
+  // Its own namespace id: ids are unique in the account (7402 is the
+  // TypeScript Worker's, 1001 the Mukoko API's).
+  "ratelimits": [
+    {
+      "name": "RATE_LIMITER",
+      "namespace_id": "7412",
+      "simple": { "limit": 1800, "period": 60 },
+    },
+  ],
+
+  // The demand ledger and the region builder's protocol stay with the
+  // TypeScript Worker (the builder holds its token and the ledger holds the
+  // state): demand is reported to ITS Durable Object by RPC, and
+  // /internal/v1/regions/* is passed to it through the service binding. Moving
+  // the ledger to this Worker's own Durable Object (wrangler.local.jsonc, which
+  // the parity run exercises) is a later step that needs the builder's token.
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "DEMAND",
+        "class_name": "DemandLedger",
+        "script_name": "nyuchi-maps",
+      },
+    ],
+  },
+  "services": [{ "binding": "LEGACY", "service": "nyuchi-maps" }],
+
+  "observability": { "enabled": true },
+}

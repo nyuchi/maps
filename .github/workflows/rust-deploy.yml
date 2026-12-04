@@ -1,0 +1,55 @@
+# Deploys the Rust origin (nyuchi-maps-rs) ALONGSIDE the TypeScript Worker.
+# Manual only. It never touches the maps.nyuchi.com route: that is
+# scripts/parity/flip.sh, a separate, recorded step (docs/rust-origin.md).
+# Runs in the `production` GitHub Environment, which holds the Cloudflare
+# credentials. Neither value is ever printed.
+
+name: Deploy Rust origin
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production-rust
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "24"
+
+jobs:
+  deploy:
+    name: Deploy nyuchi-maps-rs
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: rust
+      - run: npm ci
+      - run: cargo install worker-build --locked
+      - name: Test
+        working-directory: rust
+        run: cargo test --workspace --locked
+      - name: Build
+        working-directory: rust/crates/maps-worker
+        run: worker-build --release
+      - name: Deploy to Cloudflare
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: rust/crates/maps-worker
+          command: deploy
+          quiet: "true"
