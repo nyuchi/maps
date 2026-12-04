@@ -1,0 +1,21 @@
+{
+  "default": "default",
+  "langs": {
+    "ar": "ar",
+    "bg": "bg",
+    "el": "el",
+    "en": "en",
+    "fa": "ar",
+    "he": "he",
+    "hi": "hi",
+    "ja": "ja",
+    "ko": "ko",
+    "mr": "hi",
+    "ne": "hi",
+    "ru": "bg",
+    "uk": "bg",
+    "ur": "ar",
+    "zh-Hans": "zh-Hans",
+    "zh-Hant": "zh-Hans"
+  }
+}

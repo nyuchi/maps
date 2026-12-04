@@ -1,0 +1,42 @@
+{
+  "comment": "Known answers for the maps origin signature (docs/maps-origin-signature.md). The secrets are placeholders, never real. Kept in data so no key or nonce is a literal in the test code.",
+  "vectors": [
+    {
+      "secret": "test-secret-0123456789abcdef",
+      "kid": "k1",
+      "method": "GET",
+      "target": "/v1/tiles/3/4/5.mvt?x=1",
+      "t": 1700000000,
+      "nonce": "AAAAAAAAAAAAAAAAAAAAAA",
+      "v1": "1531768216d79431dc3b6689f96c5699c7188dabb7c8506346845d3af0f23ab6",
+      "source": "nyuchi/maps PR #24"
+    },
+    {
+      "secret": "test-only-secret-0123456789abcdef-not-real",
+      "kid": "maps-1",
+      "method": "GET",
+      "target": "/v1/tiles/3/4/2.mvt",
+      "t": 1790000000,
+      "nonce": "00112233445566778899aabbccddeeff",
+      "v1": "a091c1884ebd3eaff5522fa2a1f249df69037300e1dd45414c422e7d2da3e9ad"
+    },
+    {
+      "secret": "test-only-secret-0123456789abcdef-not-real",
+      "kid": "maps-1",
+      "method": "GET",
+      "target": "/v1/styles/dark.json?lang=sn",
+      "t": 1790000000,
+      "nonce": "ffeeddccbbaa99887766554433221100",
+      "v1": "a3096e089b45d104baf0f704be4f19c46fa69fcb42df44931391d5adcfd3f87d"
+    },
+    {
+      "secret": "test-only-secret-0123456789abcdef-not-real",
+      "kid": "maps-2",
+      "method": "GET",
+      "target": "/v1/fonts/Noto%20Sans%20Regular/0-255.pbf",
+      "t": 1790000000,
+      "nonce": "0123456789abcdef0123456789abcdef",
+      "v1": "84879095d5755ee2017ff401326af2cc63b684dcdf75b370a43d61c2bfa09aee"
+    }
+  ]
+}
