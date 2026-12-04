@@ -336,6 +336,16 @@ if (args.scenario) {
     let text = res.body.toString("utf8");
     for (const l of leases)
       if (l !== "none") text = text.replaceAll(l, "<lease>");
+    // The cell's bbox comes from atan(sinh(..)): V8 and Rust's libm may differ in
+    // the last digit (2e-14 degrees, about 2 nanometres), so compare to 9 places.
+    text = text.replace(
+      /"bbox":\[([^\]]*)\]/,
+      (_, v) =>
+        `"bbox":[${v
+          .split(",")
+          .map((n) => Number(n).toFixed(9))
+          .join(",")}]`,
+    );
     text = text
       .replace(/"built":\s*"[^"]*"/g, '"built":"<t>"')
       .replace(/"updated":\s*"[^"]*"/g, '"updated":"<t>"');
