@@ -43,7 +43,7 @@
     // "*." label after the scheme matches any subdomain. Production only:
     // for local development put ALLOWED_ORIGINS (with http://localhost:3000)
     // in .dev.vars, see .dev.vars.example.
-    "ALLOWED_ORIGINS": "https://weather.mukoko.com,https://weatherstations.nyuchi.com",
+    "ALLOWED_ORIGINS": "https://weather.mukoko.com,https://weatherstations.nyuchi.com,https://kweli.mukoko.com",
     // Origin auth for /v1: "off" (today's behaviour), "log" (verify and
     // count, never reject) or "enforce" (401 without a valid signature from
     // the Nyuchi Servers API). The verification keys are the Worker secret
