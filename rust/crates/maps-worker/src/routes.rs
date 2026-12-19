@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use maps_core::cors::{self, is_origin_allowed, parse_allowed_origins};
+use maps_core::cors;
 use maps_core::http::{
     CACHE_ASSET, CACHE_EMPTY, CACHE_MISS, CACHE_TILE, NO_STORE, base_url, error_body, etag_matches,
 };
@@ -103,10 +103,6 @@ struct App {
     method: String,
 }
 
-fn origin_header(app: &App) -> Option<String> {
-    app.header("Origin")
-}
-
 /// Entry point: the whole pipeline for one request.
 pub async fn handle(req: Request, env: Env, ctx: Context) -> worker::Result<Response> {
     let cfg = match config::get(&env) {
@@ -149,30 +145,23 @@ impl App {
     }
 
     async fn run(&self) -> worker::Result<Response> {
-        let origin = origin_header(self);
-        let allowed = parse_allowed_origins(self.cfg.allowed_origins.as_deref());
-        let ok = origin
-            .as_deref()
-            .is_some_and(|o| is_origin_allowed(o, &allowed));
+        // Open CORS (mirrors src/cors.ts): every public route is read-only and
+        // credential-free, so any browser origin may read it. The builder's
+        // /internal routes are server to server and get no CORS headers.
+        let open_cors = !self.path().starts_with("/internal/");
 
-        if self.method == "OPTIONS" {
-            if !ok {
-                return js::json_error(403, "origin_not_allowed", &[("Vary", "Origin")]);
-            }
+        if self.method == "OPTIONS" && open_cors {
             let acrh = self
                 .header("Access-Control-Request-Headers")
                 .unwrap_or_default();
             return js::response(
                 204,
                 &[
-                    (
-                        "Access-Control-Allow-Origin",
-                        origin.as_deref().unwrap_or(""),
-                    ),
+                    ("Access-Control-Allow-Origin", cors::ALLOW_ORIGIN),
                     ("Access-Control-Allow-Methods", cors::ALLOW_METHODS),
                     ("Access-Control-Allow-Headers", &acrh),
                     ("Access-Control-Max-Age", "86400"),
-                    ("Vary", "Origin"),
+                    ("Vary", "Access-Control-Request-Headers"),
                 ],
                 Body::Empty,
             );
@@ -189,9 +178,10 @@ impl App {
 
         // Rebuild: responses from the Cache API have immutable headers.
         let res = js::rebuild(&res)?;
-        let _ = res.headers().append("Vary", "Origin");
-        if let (Some(o), true) = (origin, ok) {
-            let _ = res.headers().set("Access-Control-Allow-Origin", &o);
+        if open_cors {
+            let _ = res
+                .headers()
+                .set("Access-Control-Allow-Origin", cors::ALLOW_ORIGIN);
             let _ = res
                 .headers()
                 .set("Access-Control-Expose-Headers", cors::EXPOSE);

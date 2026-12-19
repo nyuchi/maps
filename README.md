@@ -30,8 +30,8 @@ MapLibre GL JS (pinned, BSD-3-Clause) is vendored and served by the Worker
 itself, so a visitor's browser contacts no other host. The page ships with a
 strict Content-Security-Policy (`self` only, a worker, `data:` icons).
 
-To use the same map in your own app, point MapLibre at the style (the origin
-must be in `ALLOWED_ORIGINS`):
+To use the same map in your own app, point MapLibre at the style (any website may read it: CORS is open, so
+there is no list to join first):
 
 ```js
 new maplibregl.Map({
@@ -79,8 +79,9 @@ Behaviour worth knowing:
 - Per-IP rate limit on `/v1` through the `RATE_LIMITER` binding (1800 a minute;
   it fails open). Tiles count only when they miss the edge cache, and a request
   with no `CF-Connecting-IP` is not limited. `429` carries `Retry-After`.
-- CORS is an allow-list from `ALLOWED_ORIGINS`; first-party apps use an
-  allow-listed origin. Every response carries `Vary: Origin`. `?lang=sn` on a style picks the label language.
+- CORS is open: every `/v1` route and `/health` answers any browser origin with
+  `Access-Control-Allow-Origin: *` (read-only, no credentials, never `Vary: Origin`),
+  so a new app needs no change here. `?lang=sn` on a style picks the label language.
 
 Use it from MapLibre by style URL:
 
@@ -107,7 +108,7 @@ this first slice; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | `ASSETS`          | binding | Static assets (`public/`: the map page, MapLibre, bundles)               |
 | `RATE_LIMITER`    | binding | Workers rate limiting, 600 requests a minute per client IP               |
 | `PUBLIC_BASE_URL` | var     | Public origin for URLs in TileJSON and styles; `https://maps.nyuchi.com` |
-| `ALLOWED_ORIGINS` | var     | Comma-separated CORS origins; `https://*.example.com` matches subdomains |
+| `ALLOWED_ORIGINS` | var     | Comma-separated origins that may frame `/embed/` and record region demand (not CORS, which is open); `https://*.example.com` matches subdomains |
 | `TILES_VERSION`   | var     | Part of the edge cache key; bump and deploy when the archive is replaced |
 | `TILES_KEY`       | var     | Object key of the archive, `tiles/nyuchi-maps.pmtiles`                   |
 
@@ -136,7 +137,7 @@ The secrets are `ORIGIN_AUTH_KEYS` (only once `ORIGIN_AUTH` is `log` or
 `enforce`) and `BUILDER_TOKEN` (only once regions are enabled).
 `workers_dev` and preview URLs are off, no route is
 enabled and observability is on. `ALLOWED_ORIGINS` in `wrangler.jsonc` is the
-production list only; for `wrangler dev` copy `.dev.vars.example` to `.dev.vars`
+production list for framing and region demand only; for `wrangler dev` copy `.dev.vars.example` to `.dev.vars`
 to add `http://localhost:3000`. Nothing in this repo creates a bucket, a DNS record or a deployment.
 
 Bucket layout:

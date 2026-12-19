@@ -229,7 +229,7 @@ export function corpus({ sign, builderToken, authMode, prod = false }) {
     },
   });
   add({
-    name: "preflight denied",
+    name: "preflight any origin",
     method: "OPTIONS",
     path: "/v1/tiles/2/2/2.mvt",
     headers: { Origin: ORIGIN_BAD },

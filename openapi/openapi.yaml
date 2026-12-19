@@ -8,8 +8,8 @@ info:
     product. Tiles are read from a single PMTiles archive (PMTiles v3) in R2
     with HTTP range reads. Map data is derived from OpenStreetMap and is
     available under the ODbL as a Produced Work; credits are carried by the
-    TileJSON and must be displayed by every map. Every `/v1` response carries
-    `Vary: Origin`; CORS is an allow-list of first-party origins.
+    TileJSON and must be displayed by every map. CORS is open: every response carries `Access-Control-Allow-Origin: *`
+    (read-only, no credentials), so any website may use the API from the browser.
 
     When origin authentication is enforced (`ORIGIN_AUTH=enforce`), every
     `/v1` request must carry a signed `X-Nyuchi-Origin` header from the Nyuchi

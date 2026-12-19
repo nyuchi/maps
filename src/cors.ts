@@ -1,5 +1,5 @@
 import type { MiddlewareHandler } from "hono";
-import { jsonError, rebuild } from "./http";
+import { rebuild } from "./http";
 import type { AppEnv } from "./types";
 
 /** Split the ALLOWED_ORIGINS var into trimmed, non-empty entries. */
@@ -38,27 +38,30 @@ const ALLOW_METHODS = "GET, HEAD, OPTIONS";
 const EXPOSE = "ETag, Content-Length, Content-Encoding";
 
 /**
- * CORS allow-list. Requests without an Origin header (servers, curl) are
- * not browsers and pass untouched. A browser origin outside the list gets
- * no Access-Control-Allow-Origin, so the browser refuses the response; its
- * preflight is answered 403.
+ * Open CORS. Every public route is read-only, carries no credentials and holds
+ * nothing secret, so any browser origin may read it: the answer is
+ * `Access-Control-Allow-Origin: *`, the same for every caller. There is no
+ * per-app list to grow, and with no Origin dependence the response needs no
+ * `Vary: Origin`, so one cached copy serves every site.
+ *
+ * ALLOWED_ORIGINS is not this: it still decides who may frame /embed
+ * (frame-ancestors) and who may record region demand. The builder's /internal
+ * routes are server to server and get no CORS headers at all.
  */
 export const cors: MiddlewareHandler<AppEnv> = async (c, next) => {
-  const origin = c.req.header("Origin");
-  const allowed = parseAllowedOrigins(c.env.ALLOWED_ORIGINS);
-  const ok = origin !== undefined && isOriginAllowed(origin, allowed);
+  if (c.req.path.startsWith("/internal/")) return next();
 
   if (c.req.method === "OPTIONS") {
-    if (!ok) return jsonError(403, "origin_not_allowed", { Vary: "Origin" });
     return new Response(null, {
       status: 204,
       headers: {
-        "Access-Control-Allow-Origin": origin,
+        "Access-Control-Allow-Origin": "*",
         "Access-Control-Allow-Methods": ALLOW_METHODS,
         "Access-Control-Allow-Headers":
           c.req.header("Access-Control-Request-Headers") ?? "",
         "Access-Control-Max-Age": "86400",
-        Vary: "Origin",
+        // The allowed headers echo the request's, so the preflight varies on them.
+        Vary: "Access-Control-Request-Headers",
       },
     });
   }
@@ -68,11 +71,7 @@ export const cors: MiddlewareHandler<AppEnv> = async (c, next) => {
   // Rebuild the response: ones from the Cache API have immutable headers.
   // rebuild() keeps encodeBody "manual" for already-compressed tiles.
   const res = rebuild(c.res);
-  // Always vary on Origin: the same URL answers differently per origin.
-  res.headers.append("Vary", "Origin");
-  if (origin !== undefined && ok) {
-    res.headers.set("Access-Control-Allow-Origin", origin);
-    res.headers.set("Access-Control-Expose-Headers", EXPOSE);
-  }
+  res.headers.set("Access-Control-Allow-Origin", "*");
+  res.headers.set("Access-Control-Expose-Headers", EXPOSE);
   c.res = res;
 };

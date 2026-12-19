@@ -5,7 +5,7 @@ server and no database.
 
 ```text
 browser / app            Cloudflare edge Worker (Hono)                   R2 (one bucket)
-MapLibre ──GET──► CORS (allow-list, Vary: Origin)
+MapLibre ──GET──► CORS (open: Access-Control-Allow-Origin: *)
                   ├─ /v1 non-tile routes: rate limit, validate, serve ──► fonts/…  sprites/…
                   └─ /v1 tiles: validate ─► Cache API (key: path + TILES_VERSION)
                                               hit ─► respond (no limiter, no R2)
@@ -14,9 +14,13 @@ MapLibre ──GET──► CORS (allow-list, Vary: Origin)
 
 ## Request path
 
-1. **CORS** (`src/cors.ts`): `ALLOWED_ORIGINS` is an exact or `https://*.host`
-   allow-list. No `Origin` header (servers) passes; an unlisted browser origin
-   gets no `Access-Control-Allow-Origin`, and its preflight is `403`.
+1. **CORS** (`src/cors.ts`): open. Every public route is read-only and
+   credential-free, so any browser origin gets `Access-Control-Allow-Origin: *`
+   and a preflight is `204`. The answer does not depend on the `Origin`, so
+   there is no `Vary: Origin` and one cached copy serves every site. The
+   builder's `/internal` routes get no CORS headers. `ALLOWED_ORIGINS` (an
+   exact or `https://*.host` list) is no longer CORS: it gates who may frame
+   `/embed/` and who may record region demand, and nothing else.
 2. **Rate limit** (`src/ratelimit.ts`), keyed by `CF-Connecting-IP`, 1800 a
    minute. It fails open so a limiter fault cannot take the map down. Non-tile
    `/v1` routes are limited up front; tile requests only on an edge-cache miss,
@@ -256,8 +260,8 @@ nonce on every attempt, retries included.
 
 ## Access model
 
-- **First-party apps** (Mukoko apps, Nyuchi products): an allow-listed origin
-  (CORS) and the per-IP limit. This is what is built.
+- **First-party apps** (Mukoko apps, Nyuchi products): open CORS (any browser
+  origin) and the per-IP limit. This is what is built.
 - **Outside developers and enterprise**: keys in the Nyuchi model (`nyk_` /
   `nys_`), verified through `api.nyuchi.com`, with per-key limits. Not built in
   this slice; it would add a key check in front of `/v1/*` (header or query key)

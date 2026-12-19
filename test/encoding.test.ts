@@ -48,7 +48,7 @@ describe("gzip tiles through the real runtime", () => {
     const path = "/v1/tiles/0/0/0.mvt";
     const headers = { Origin: ORIGIN, "Accept-Encoding": "gzip" };
     const miss = await fetchTile(path, headers);
-    expect(miss.headers.get("Access-Control-Allow-Origin")).toBe(ORIGIN);
+    expect(miss.headers.get("Access-Control-Allow-Origin")).toBe("*");
     expect(await miss.text()).toBe("plain-mvt-tile-bytes");
 
     // Retire the object: only the edge cache can answer now. The Cache API
@@ -65,7 +65,7 @@ describe("gzip tiles through the real runtime", () => {
       await new Promise((r) => setTimeout(r, 50));
     }
     expect(hit, "edge cache never answered").toBeDefined();
-    expect(hit!.headers.get("Access-Control-Allow-Origin")).toBe(ORIGIN);
+    expect(hit!.headers.get("Access-Control-Allow-Origin")).toBe("*");
     expect(await hit!.text()).toBe("plain-mvt-tile-bytes");
   });
 });

@@ -35,7 +35,7 @@ export const CSP = [
  * `frame-ancestors` is the ONE gate for who may embed it:
  *
  *   'self'                  the Embed builder's preview, always
- *   each ALLOWED_ORIGINS    the first-party sites that already may call /v1
+ *   each ALLOWED_ORIGINS    the first-party sites configured to frame it
  *
  * Nothing in the request can add to this list: not the query string, not a
  * header, not the Referer. A per-key list of allowed sites arrives with the

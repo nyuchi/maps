@@ -71,7 +71,7 @@ describe("the dashboard pages (stubbed assets)", () => {
       expect(res.headers.get("Permissions-Policy")).toContain(
         "geolocation=(self)",
       );
-      expect(res.headers.get("Vary")).toContain("Origin");
+      expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
     },
   );
 

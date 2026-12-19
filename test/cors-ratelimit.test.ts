@@ -44,56 +44,71 @@ describe("isOriginAllowed", () => {
   });
 });
 
-describe("CORS headers", () => {
-  it("echoes an allowed origin", async () => {
+describe("CORS headers (open: any browser origin)", () => {
+  it.each([
+    "https://weather.mukoko.com",
+    "https://kweli.mukoko.com",
+    "https://some-new-app.example",
+    "http://localhost:5173",
+  ])("answers * for %s", async (origin) => {
     const res = await call("/health", makeEnv(bucket()), {
+      headers: { Origin: origin },
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(res.headers.get("Access-Control-Expose-Headers")).toContain("ETag");
+  });
+
+  it("is the same answer with no Origin, and never varies on Origin", async () => {
+    for (const path of ["/health", "/v1/tiles/0/0/0.mvt"]) {
+      const none = await call(path, makeEnv(bucket()));
+      expect(none.headers.get("Access-Control-Allow-Origin")).toBe("*");
+      expect(none.headers.get("Vary") ?? "").not.toContain("Origin");
+    }
+  });
+
+  it("never allows credentials", async () => {
+    const res = await call("/v1/tiles/0/0/0.mvt", makeEnv(bucket()), {
       headers: { Origin: "https://weather.mukoko.com" },
     });
-    expect(res.headers.get("Access-Control-Allow-Origin")).toBe(
-      "https://weather.mukoko.com",
-    );
-    expect(res.headers.get("Vary")).toContain("Origin");
+    expect(res.headers.get("Access-Control-Allow-Credentials")).toBeNull();
   });
 
-  it("omits the header for other origins and for no origin", async () => {
-    const other = await call("/health", makeEnv(bucket()), {
-      headers: { Origin: "https://evil.test" },
-    });
-    expect(other.status).toBe(200);
-    expect(other.headers.get("Access-Control-Allow-Origin")).toBeNull();
-    const none = await call("/health", makeEnv(bucket()));
-    expect(none.headers.get("Access-Control-Allow-Origin")).toBeNull();
-    // The URL answers per origin, so Vary: Origin is there even with none.
-    expect(none.headers.get("Vary")).toContain("Origin");
-    const tile = await call("/v1/tiles/0/0/0.mvt", makeEnv(bucket()));
-    expect(tile.headers.get("Vary")).toContain("Origin");
-  });
-
-  it("answers preflight 204 for allowed and 403 for others", async () => {
-    const ok = await call("/v1/tiles/0/0/0.mvt", makeEnv(bucket()), {
-      method: "OPTIONS",
-      headers: {
-        Origin: "http://localhost:3000",
-        "Access-Control-Request-Method": "GET",
-      },
-    });
-    expect(ok.status).toBe(204);
-    expect(ok.headers.get("Access-Control-Allow-Methods")).toContain("GET");
-    const bad = await call("/v1/tiles/0/0/0.mvt", makeEnv(bucket()), {
-      method: "OPTIONS",
-      headers: { Origin: "https://evil.test" },
-    });
-    expect(bad.status).toBe(403);
+  it("answers preflight 204 for any origin", async () => {
+    for (const origin of ["http://localhost:3000", "https://evil.test"]) {
+      const res = await call("/v1/tiles/0/0/0.mvt", makeEnv(bucket()), {
+        method: "OPTIONS",
+        headers: {
+          Origin: origin,
+          "Access-Control-Request-Method": "GET",
+          "Access-Control-Request-Headers": "if-none-match",
+        },
+      });
+      expect(res.status).toBe(204);
+      expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
+      expect(res.headers.get("Access-Control-Allow-Methods")).toBe(
+        "GET, HEAD, OPTIONS",
+      );
+      expect(res.headers.get("Access-Control-Allow-Headers")).toBe(
+        "if-none-match",
+      );
+      expect(res.headers.get("Access-Control-Max-Age")).toBe("86400");
+    }
   });
 
   it("also covers error responses", async () => {
     const res = await call("/v1/tiles/99/0/0.mvt", makeEnv(bucket()), {
-      headers: { Origin: "https://weather.mukoko.com" },
+      headers: { Origin: "https://evil.test" },
     });
     expect(res.status).toBe(400);
-    expect(res.headers.get("Access-Control-Allow-Origin")).toBe(
-      "https://weather.mukoko.com",
-    );
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
+  });
+
+  it("gives the builder's /internal routes no CORS headers", async () => {
+    const res = await call("/internal/v1/regions/state", makeEnv(bucket()), {
+      headers: { Origin: "https://weather.mukoko.com" },
+    });
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
   });
 });
 
