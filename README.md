@@ -102,15 +102,15 @@ this first slice; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Configuration
 
-| Name              | Kind    | What it is                                                               |
-| ----------------- | ------- | ------------------------------------------------------------------------ |
-| `MAPS_BUCKET`     | binding | The R2 bucket `nyuchi-maps` (tiles, fonts and sprites)                   |
-| `ASSETS`          | binding | Static assets (`public/`: the map page, MapLibre, bundles)               |
-| `RATE_LIMITER`    | binding | Workers rate limiting, 600 requests a minute per client IP               |
-| `PUBLIC_BASE_URL` | var     | Public origin for URLs in TileJSON and styles; `https://maps.nyuchi.com` |
+| Name              | Kind    | What it is                                                                                                                                      |
+| ----------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MAPS_BUCKET`     | binding | The R2 bucket `nyuchi-maps` (tiles, fonts and sprites)                                                                                          |
+| `ASSETS`          | binding | Static assets (`public/`: the map page, MapLibre, bundles)                                                                                      |
+| `RATE_LIMITER`    | binding | Workers rate limiting, 600 requests a minute per client IP                                                                                      |
+| `PUBLIC_BASE_URL` | var     | Public origin for URLs in TileJSON and styles; `https://maps.nyuchi.com`                                                                        |
 | `ALLOWED_ORIGINS` | var     | Comma-separated origins that may frame `/embed/` and record region demand (not CORS, which is open); `https://*.example.com` matches subdomains |
-| `TILES_VERSION`   | var     | Part of the edge cache key; bump and deploy when the archive is replaced |
-| `TILES_KEY`       | var     | Object key of the archive, `tiles/nyuchi-maps.pmtiles`                   |
+| `TILES_VERSION`   | var     | Part of the edge cache key; bump and deploy when the archive is replaced                                                                        |
+| `TILES_KEY`       | var     | Object key of the archive, `tiles/nyuchi-maps.pmtiles`                                                                                          |
 
 Origin authentication for `/v1` (off by default; see
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#origin-authentication)):
