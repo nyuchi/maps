@@ -434,23 +434,21 @@ describe("ORIGIN_AUTH=enforce", () => {
       },
     });
     expect(res.status).toBe(204);
-    expect(res.headers.get("Access-Control-Allow-Origin")).toBe(
-      "https://weather.mukoko.com",
-    );
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
   });
 
-  it("still sets CORS and Vary on a 401 and on a served tile", async () => {
+  it("still sets CORS on a 401 and on a served tile", async () => {
     const origin = "https://weather.mukoko.com";
     const denied = await call(TILE, env(), { headers: { Origin: origin } });
     expect(denied.status).toBe(401);
-    expect(denied.headers.get("Vary")).toContain("Origin");
+    expect(denied.headers.get("Access-Control-Allow-Origin")).toBe("*");
     const ok = await call(
       TILE,
       env(),
       await signed(TILE, {}, { Origin: origin }),
     );
     expect(ok.status).toBe(200);
-    expect(ok.headers.get("Access-Control-Allow-Origin")).toBe(origin);
+    expect(ok.headers.get("Access-Control-Allow-Origin")).toBe("*");
   });
 
   it("still applies the rate limiter to authenticated requests", async () => {

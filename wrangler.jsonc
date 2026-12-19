@@ -39,7 +39,8 @@
     // slash. maps.nyuchi.com is the owner-confirmed host. When this is unset
     // or invalid the Worker falls back to the origin of the request.
     "PUBLIC_BASE_URL": "https://maps.nyuchi.com",
-    // Comma-separated first-party origins allowed by CORS. A leading
+    // Comma-separated origins allowed to frame /embed/ and to record region
+    // demand. NOT CORS: CORS is open (Access-Control-Allow-Origin: *). A leading
     // "*." label after the scheme matches any subdomain. Production only:
     // for local development put ALLOWED_ORIGINS (with http://localhost:3000)
     // in .dev.vars, see .dev.vars.example.

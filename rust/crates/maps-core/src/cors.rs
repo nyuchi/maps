@@ -1,4 +1,6 @@
-//! CORS allow-list (mirrors `src/cors.ts`).
+//! CORS (mirrors `src/cors.ts`). Public routes answer any browser origin with
+//! `Access-Control-Allow-Origin: *`; `ALLOWED_ORIGINS` and the helpers below
+//! still gate `/embed` framing and region demand, which are not CORS.
 
 /// Split `ALLOWED_ORIGINS` into trimmed, non-empty entries without a trailing slash.
 #[must_use]
@@ -37,6 +39,8 @@ pub fn is_origin_allowed(origin: &str, allowed: &[String]) -> bool {
     false
 }
 
+/// `Access-Control-Allow-Origin` on every public route: read-only, no credentials.
+pub const ALLOW_ORIGIN: &str = "*";
 /// `Access-Control-Allow-Methods`.
 pub const ALLOW_METHODS: &str = "GET, HEAD, OPTIONS";
 /// `Access-Control-Expose-Headers`.
