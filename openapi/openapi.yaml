@@ -10,18 +10,25 @@ info:
     available under the ODbL as a Produced Work; credits are carried by the
     TileJSON and must be displayed by every map. CORS is open: every response carries `Access-Control-Allow-Origin: *`
     (read-only, no credentials), so any website may use the API from the browser.
+    No key is needed and there is no list of sites to join.
 
-    When origin authentication is enforced (`ORIGIN_AUTH=enforce`), every
-    `/v1` request must carry a signed `X-Nyuchi-Origin` header from the Nyuchi
-    Servers API and otherwise gets `401` (`application/problem+json`). It is
-    off by default; see docs/ARCHITECTURE.md. `/health`, `/openapi.json` and
-    the map page are always public.
+    Each client IP may make 1800 `/v1` requests a minute; tiles served from the
+    edge cache do not count. Over the limit the answer is `429` with
+    `Retry-After`. Framing `/embed/` and building new areas on demand are the
+    only things that need a site to be listed first.
+
+    Origin authentication (`ORIGIN_AUTH`) runs in `log` mode in production: it
+    checks the signed `X-Nyuchi-Origin` header from the Nyuchi Servers API and
+    never rejects a request. Only if it were switched to `enforce` would a `/v1`
+    request without a valid signature get `401` (`application/problem+json`);
+    see docs/ARCHITECTURE.md. `/health`, `/openapi.json` and the map page are
+    always public.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
 servers:
   - url: https://maps.nyuchi.com
-    description: Production host (not live until the owner enables the route).
+    description: Production host.
 tags:
   - name: Tiles
   - name: Styles

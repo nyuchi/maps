@@ -75,7 +75,7 @@ export function frameSources(value: string | undefined): string[] {
 export const CACHE_HTML = "public, max-age=60, must-revalidate";
 /** Content-addressed (hash or version in the path): never changes. */
 export const CACHE_IMMUTABLE = "public, max-age=31536000, immutable";
-/** favicons, robots.txt: stable names, slow to change. */
+/** favicons, robots.txt, llms.txt: stable names, slow to change. */
 export const CACHE_STATIC = "public, max-age=86400";
 
 /** The dashboard pages, each a directory index built by site/. */
@@ -153,15 +153,15 @@ export function siteAsset(c: Ctx): Promise<Response> {
   );
 }
 
-/** GET /favicon*.png and /robots.txt. */
+/** GET /favicon*.png, /robots.txt and /llms.txt. */
 export function staticFile(c: Ctx): Promise<Response> {
   return fromAssets(c, CACHE_STATIC);
 }
 
 /**
  * The dashboard's routes, in one place: the pages (with a redirect from the
- * form without the trailing slash), the embed page, /assets/*, the favicons
- * and robots.txt. /v1, /health and /openapi.json are not touched here.
+ * form without the trailing slash), the embed page, /assets/*, the favicons,
+ * robots.txt and llms.txt. /v1, /health and /openapi.json are not touched here.
  */
 export function registerWebRoutes(app: Hono<AppEnv>): void {
   for (const path of PAGES) {
@@ -185,4 +185,5 @@ export function registerWebRoutes(app: Hono<AppEnv>): void {
   app.get("/favicon.png", staticFile);
   app.get("/favicon-dark.png", staticFile);
   app.get("/robots.txt", staticFile);
+  app.get("/llms.txt", staticFile);
 }

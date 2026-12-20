@@ -1,9 +1,24 @@
 # On-demand regions
 
-Status: design, written 2026-11-28. The Worker side is built in `src/regions/`
-(tests in `test/regions.test.ts`) and the builder is the private repository
-`nyuchi/maps-region-builder`. Nothing here is deployed, and no Cloudflare
-resource has been created.
+Status: written as a design on 2026-11-28 and switched on the same day. The
+Worker side is built in `src/regions/` (tests in `test/regions.test.ts`) and the
+builder is the private repository `nyuchi/maps-region-builder`.
+
+What this repository shows:
+
+- `ONDEMAND_REGIONS` is `on` in `wrangler.jsonc` since commit `6c57306`
+  (2026-11-28). Its message says the builder was running on Coolify, the
+  manifest was seeded with 232 primary cells and `BUILDER_TOKEN` was set.
+- The `DemandLedger` Durable Object and its migration ship with every deploy of
+  `main`; the Deploy workflow last succeeded on 2026-12-19.
+
+What it cannot show: whether the builder is still running, and what the
+manifest holds today. Check the builder's `/metrics` and `tiles/regions.json`
+for that.
+
+Only sites in `ALLOWED_ORIGINS` (or the map page itself) record demand. The tile
+API is open to any website (PR #42), but a site that is not listed gets an empty
+tile outside the stored coverage and never starts a build (section 4).
 
 The requirement, as the owner stated it: the Worker pulls from OpenStreetMap
 when a destination is requested that is not stored, then a service runs to
@@ -386,7 +401,8 @@ caps. Not needed now.
 
 ## 10. What the owner or parent must create
 
-All of this is listed here and **none of it has been run**. Use the Cloudflare
+Steps 1 to 6 were done on 2026-11-28, going by the message of commit `6c57306`
+(see the status at the top); this list stays as the record of how. Use the Cloudflare
 account, bucket and host already chosen for the service; the placeholders below
 are not values.
 

@@ -73,8 +73,8 @@ const snippets: [string, string, string][] = [
   />
 
   {!MAPS_API_ENABLED && (
-    <Alert variant="warning" title="These API addresses are planned, not live">
-      <p>The public Maps API is not enabled yet, so the api.nyuchi.com addresses below do not answer and the snippets cannot run. They show what you will use. The addresses that work today are on this site's origin, listed at the end of the page; they are not the public API.</p>
+    <Alert variant="warning" title="The api.nyuchi.com addresses are planned, not live">
+      <p>The Maps API at api.nyuchi.com is not enabled yet, so the api.nyuchi.com addresses below do not answer and the snippets cannot run as written. You don't have to wait: the same resources work today at https://maps.nyuchi.com/v1, open to any website with no key. They are listed at the end of the page.</p>
     </Alert>
   )}
 
@@ -85,7 +85,7 @@ const snippets: [string, string, string][] = [
         <Badge variant="secondary">{API_BADGE}</Badge>
       </div>
       <p class="mt-1 font-mono text-body break-all">{MAPS_API_BASE}</p>
-      <p class="mt-2 max-w-prose text-body-sm text-muted-foreground">Served by api.nyuchi.com with your Nyuchi key. maps.nyuchi.com is this dashboard and the tile origin behind the API, not a second API.</p>
+      <p class="mt-2 max-w-prose text-body-sm text-muted-foreground">Served by api.nyuchi.com with a Nyuchi key. maps.nyuchi.com/v1, the tile origin behind it, is open to any website today with no key.</p>
     </div>
     <Copy text={MAPS_API_BASE} label="Copy" about="base URL" />
   </Card>
@@ -108,7 +108,7 @@ const snippets: [string, string, string][] = [
       <h2 class="text-body font-semibold">Snippets</h2>
       <Badge variant="secondary">{API_BADGE}</Badge>
     </div>
-    <p class="max-w-prose text-body-sm text-muted-foreground">Replace YOUR_KEY with a publishable key from the Nyuchi Console when keys are issued. Libraries that read the style or the TileJSON show the credit for you. If you draw tiles another way, show the credit text from the TileJSON's <code class="font-mono">attribution</code> field: it is a licence condition, and you should never retype it.</p>
+    <p class="max-w-prose text-body-sm text-muted-foreground">To try a snippet today, swap the address for the matching one on maps.nyuchi.com/v1 and leave the key out: no key is needed. When keys are issued, they come from the Nyuchi Console. Libraries that read the style or the TileJSON show the credit for you. If you draw tiles another way, show the credit text from the TileJSON's <code class="font-mono">attribution</code> field: it is a licence condition, and you should never retype it.</p>
     {snippets.map(([name, lang, code], i) => (
       <details class="maps-snip" name="snippet" open={i === 0}>
         <summary class="inline-flex h-8 items-center rounded-full bg-muted px-4 text-body-sm font-medium pointer-coarse:h-11">{name}</summary>
@@ -118,8 +118,8 @@ const snippets: [string, string, string][] = [
   </Card>
 
   <Card padding="md" class="grid gap-[14px]">
-    <h2 class="text-body font-semibold">What this site serves today</h2>
-    <p class="max-w-prose text-body-sm text-muted-foreground">The dashboard reads these addresses on this origin. They are the origin behind the API, open only to Nyuchi's own sites, and not for you to build on.</p>
+    <h2 class="text-body font-semibold">Open to any website today</h2>
+    <p class="max-w-prose text-body-sm text-muted-foreground">Any website can use these addresses today, straight from the browser: no key, no sign-up and no list to join. Each IP address can make 1,800 requests a minute, and tiles served from the cache don't count. Two things still need your site added first: framing the embed page, and building new areas on demand. To ask, open an issue on github.com/nyuchi/maps.</p>
     <DataTable
       caption="Addresses on this origin"
       columns={[{ key: "name", label: "Resource" }, { key: "url", label: "Address" }]}
