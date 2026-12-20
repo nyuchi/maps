@@ -11,8 +11,7 @@ import {
   CACHE_STATIC,
   CSP,
   PAGES,
-  embedCsp,
-  frameSources,
+  EMBED_CSP,
 } from "../src/web";
 import { ALLOWED, StubBucket, call, makeEnv, stubAssets } from "./helpers";
 
@@ -167,14 +166,10 @@ describe("GET /embed/ (stubbed assets)", () => {
   const ancestors = (res: Response) =>
     directives(res.headers.get("Content-Security-Policy")!)["frame-ancestors"];
 
-  it("may be framed by this site and the configured first-party origins only", async () => {
+  it("may be framed by any site", async () => {
     const res = await call("/embed/", envWithAssets());
     expect(res.status).toBe(200);
-    expect(ancestors(res)).toEqual([
-      "'self'",
-      "https://weather.mukoko.com",
-      "http://localhost:3000",
-    ]);
+    expect(ancestors(res)).toEqual(["*"]);
     expect(res.headers.get("Cache-Control")).toBe(CACHE_HTML);
     expect(res.headers.get("X-Frame-Options")).toBeNull();
     expect(res.headers.get("Cross-Origin-Resource-Policy")).toBe(
@@ -183,9 +178,12 @@ describe("GET /embed/ (stubbed assets)", () => {
     expect(res.headers.get("Permissions-Policy")).toContain("geolocation=()");
   });
 
-  it("is framed by no one but itself when no origin is configured", async () => {
-    const res = await call("/embed/", envWithAssets({ ALLOWED_ORIGINS: "" }));
-    expect(ancestors(res)).toEqual(["'self'"]);
+  it("does not depend on ALLOWED_ORIGINS", async () => {
+    const listed = await call("/embed/", envWithAssets());
+    const empty = await call("/embed/", envWithAssets({ ALLOWED_ORIGINS: "" }));
+    expect(empty.headers.get("Content-Security-Policy")).toBe(
+      listed.headers.get("Content-Security-Policy"),
+    );
   });
 
   it("takes nothing from the request: not the query, not headers, not the referrer", async () => {
@@ -209,36 +207,23 @@ describe("GET /embed/ (stubbed assets)", () => {
     );
   });
 
-  it("allows a wildcard subdomain entry and drops anything that is not a host", () => {
-    expect(
-      frameSources(
-        "https://*.example.org, https://a.example.com:8443/, https://x.test/path, https://y.test; script-src *, *, javascript:alert(1), https://ok.test",
-      ),
-    ).toEqual([
-      "https://*.example.org",
-      "https://a.example.com:8443",
-      "https://ok.test",
-    ]);
-    const csp = embedCsp("https://x.test;script-src *");
-    expect(csp).toContain("frame-ancestors 'self'");
-    expect(csp.match(/script-src/g)).toHaveLength(1);
-    expect(directives(csp)["script-src"]).toEqual(["'self'"]);
-  });
-
   it("is the dashboard's policy except for who may frame it", () => {
     const base = directives(CSP);
-    const embed = directives(embedCsp(ALLOWED));
+    const embed = directives(EMBED_CSP);
     for (const name of [
       "default-src",
       "script-src",
       "style-src",
       "connect-src",
       "img-src",
+      "worker-src",
+      "base-uri",
+      "form-action",
     ]) {
       expect(embed[name], name).toEqual(base[name]);
     }
     expect(embed["frame-src"]).toBeUndefined();
-    expect(embedCsp(ALLOWED)).not.toMatch(/unsafe-|\*/);
+    expect(EMBED_CSP).not.toMatch(/unsafe-/);
   });
 });
 
@@ -274,11 +259,7 @@ describe("the built pages (real assets in workerd)", () => {
       expect(res.status).toBe(200);
       expect(res.headers.get("Content-Type")).toContain("text/html");
       expect(res.headers.get("Content-Security-Policy")).toBe(
-        path === "/embed/"
-          ? embedCsp(
-              (workerEnv as { ALLOWED_ORIGINS?: string }).ALLOWED_ORIGINS,
-            )
-          : CSP,
+        path === "/embed/" ? EMBED_CSP : CSP,
       );
       expect(res.headers.get("Cache-Control")).toBe(CACHE_HTML);
       expect(text).toMatch(/<title>[^<]*Nyuchi Maps[^<]*<\/title>/);
@@ -397,7 +378,7 @@ describe("the built pages (real assets in workerd)", () => {
     expect(text).not.toContain('data-slot="app-shell"');
     expect(text).toContain('<meta name="robots" content="noindex">');
     expect(res.headers.get("Content-Security-Policy")).toContain(
-      "frame-ancestors 'self'",
+      "frame-ancestors *",
     );
   });
 

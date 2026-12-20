@@ -307,15 +307,15 @@ impl App {
                 }
                 "/embed" => return self.redirect("/embed/"),
                 "/favicon.png" | "/favicon-dark.png" | "/robots.txt" | "/llms.txt" => {
-                    return web::serve(&self.env, &self.cfg, &self.req, path, Kind::File).await;
+                    return web::serve(&self.env, &self.req, path, Kind::File).await;
                 }
                 "/embed/" => {
-                    return web::serve(&self.env, &self.cfg, &self.req, path, Kind::Embed).await;
+                    return web::serve(&self.env, &self.req, path, Kind::Embed).await;
                 }
                 _ => {}
             }
             if policy::PAGES.contains(&path) {
-                return web::serve(&self.env, &self.cfg, &self.req, path, Kind::Page).await;
+                return web::serve(&self.env, &self.req, path, Kind::Page).await;
             }
             for page in policy::PAGES.iter().skip(1) {
                 if path == page.trim_end_matches('/') {
@@ -323,7 +323,7 @@ impl App {
                 }
             }
             if path == "/assets" || path.starts_with("/assets/") {
-                return web::serve(&self.env, &self.cfg, &self.req, path, Kind::Asset).await;
+                return web::serve(&self.env, &self.req, path, Kind::Asset).await;
             }
         }
 

@@ -21,7 +21,7 @@ import { CONSOLE_KEYS_URL, SITE_ORIGIN } from "../config";
   />
 
   <Alert variant="info" title="Keys arrive with the API">
-    <p>There is no key in these snippets because there are no Maps keys yet. Until the Maps API is enabled, the embed page may be framed only by this site and by the sites listed below. Per-key lists of allowed sites arrive with the API and are managed in the <a class="underline underline-offset-4" href={CONSOLE_KEYS_URL}>Nyuchi Console</a>. To have your site added now, open an issue on github.com/nyuchi/maps. Or draw the same map yourself with MapLibre and the open style on the Endpoints page, which needs no approval.</p>
+    <p>There is no key in these snippets because there are no Maps keys yet. Any website may show the embed page: copy a snippet and paste it into your page. Keys arrive with the Maps API and are managed in the <a class="underline underline-offset-4" href={CONSOLE_KEYS_URL}>Nyuchi Console</a>. You can also draw the same map yourself with MapLibre and the open style on the Endpoints page.</p>
   </Alert>
 
   <div class="grid gap-5 xl:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
@@ -53,7 +53,7 @@ import { CONSOLE_KEYS_URL, SITE_ORIGIN } from "../config";
       <Card padding="md" class="grid gap-[14px]">
         <h2 class="text-body font-semibold">Who may frame the embed page today</h2>
         <ul id="ancestors" role="list" class="flex flex-wrap gap-[14px]"><li>Reading the service's policy…</li></ul>
-        <p class="text-body-sm text-muted-foreground">This list is what the service sends in its <code class="font-mono">frame-ancestors</code> policy right now, read from the embed page itself. A site that is not on it cannot show the embed, however the snippet is written.</p>
+        <p class="text-body-sm text-muted-foreground">This is what the service sends in its <code class="font-mono">frame-ancestors</code> policy right now, read from the embed page itself. Any website may show the embed; it is covered by the same rate limit as the API.</p>
       </Card>
 
       <Card padding="md" class="grid gap-[14px]">

@@ -48,10 +48,11 @@ What a caller should know:
   `Retry-After: 60`.
 - **Credits:** show the credit from the TileJSON on every map; it is an ODbL
   condition. MapLibre shows it for you when it reads the style.
-- **What still needs your site added:** framing `/embed/` on your own pages, and
-  building new areas on demand (a site not on the list gets an empty tile outside
-  the stored coverage). Both are governed by `ALLOWED_ORIGINS`. To ask, open an
-  issue in this repository.
+- **Embed:** any website may frame `/embed/`; the Embed builder writes the
+  snippet.
+- **What still needs your site added:** building new areas on demand (a site not
+  on the list gets an empty tile outside the stored coverage), governed by
+  `ALLOWED_ORIGINS`. To ask, open an issue in this repository.
 - **For AI agents:** [`/llms.txt`](https://maps.nyuchi.com/llms.txt) says the same
   in a few lines.
 
@@ -61,7 +62,7 @@ Development) and committed. Pages: Overview, Explorer (the live map, the page
 this section used to describe), Embed builder, Endpoints, Docs and Status. Keys
 and usage are not built here: they live in the Nyuchi Console. The map pages are
 not framed (`frame-ancestors 'none'`); `/embed/` is the one page other sites may
-frame, and only the origins in `ALLOWED_ORIGINS` (plus this site) may.
+frame, and any site may (`frame-ancestors *`).
 
 ## Routes
 
@@ -71,7 +72,7 @@ These are the routes the first slice serves today. The contract that will replac
 | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | `GET /`, `/explorer/`, `/endpoints/`, `/embed-builder/`, `/docs/`, `/status/` | The dashboard pages (HTML), with `/assets/*`, `/favicon*.png`, `/robots.txt` |
 | `GET /llms.txt`                                                               | How to use the API, in plain text for AI agents and people                   |
-| `GET /embed/`                                                                 | The embeddable map, framed only by `ALLOWED_ORIGINS` and this site           |
+| `GET /embed/`                                                                 | The embeddable map, which any site may frame                                 |
 | `GET /health`                                                                 | Liveness, answered at the edge                                               |
 | `GET /openapi.json`                                                           | The OpenAPI 3.1 contract ([`openapi/`](openapi/))                            |
 | `GET /v1/tiles.json`                                                          | TileJSON 3.0.0 for the archive, with the credits                             |
@@ -118,15 +119,15 @@ this first slice; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Configuration
 
-| Name              | Kind    | What it is                                                                                                                                      |
-| ----------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MAPS_BUCKET`     | binding | The R2 bucket `nyuchi-maps` (tiles, fonts and sprites)                                                                                          |
-| `ASSETS`          | binding | Static assets (`public/`: the map page, MapLibre, bundles)                                                                                      |
-| `RATE_LIMITER`    | binding | Workers rate limiting, 1800 requests a minute per client IP                                                                                     |
-| `PUBLIC_BASE_URL` | var     | Public origin for URLs in TileJSON and styles; `https://maps.nyuchi.com`                                                                        |
-| `ALLOWED_ORIGINS` | var     | Comma-separated origins that may frame `/embed/` and record region demand (not CORS, which is open); `https://*.example.com` matches subdomains |
-| `TILES_VERSION`   | var     | Part of the edge cache key; bump and deploy when the archive is replaced                                                                        |
-| `TILES_KEY`       | var     | Object key of the archive, `tiles/nyuchi-maps.pmtiles`                                                                                          |
+| Name              | Kind    | What it is                                                                                                                                                               |
+| ----------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `MAPS_BUCKET`     | binding | The R2 bucket `nyuchi-maps` (tiles, fonts and sprites)                                                                                                                   |
+| `ASSETS`          | binding | Static assets (`public/`: the map page, MapLibre, bundles)                                                                                                               |
+| `RATE_LIMITER`    | binding | Workers rate limiting, 1800 requests a minute per client IP                                                                                                              |
+| `PUBLIC_BASE_URL` | var     | Public origin for URLs in TileJSON and styles; `https://maps.nyuchi.com`                                                                                                 |
+| `ALLOWED_ORIGINS` | var     | Comma-separated origins that may record region demand (not CORS, which is open, and not the embed, which any site may frame); `https://*.example.com` matches subdomains |
+| `TILES_VERSION`   | var     | Part of the edge cache key; bump and deploy when the archive is replaced                                                                                                 |
+| `TILES_KEY`       | var     | Object key of the archive, `tiles/nyuchi-maps.pmtiles`                                                                                                                   |
 
 Origin authentication for `/v1` (off by default and `log` in production, so it
 never rejects a request; see
@@ -155,7 +156,7 @@ The secrets are `ORIGIN_AUTH_KEYS` (only once `ORIGIN_AUTH` is `log` or
 `enforce`) and `BUILDER_TOKEN` (only once regions are enabled).
 `workers_dev` and preview URLs are off, the `maps.nyuchi.com`
 custom-domain route is on and observability is on. `ALLOWED_ORIGINS` in `wrangler.jsonc` is the
-production list for framing and region demand only; for `wrangler dev` copy `.dev.vars.example` to `.dev.vars`
+production list for region demand only; for `wrangler dev` copy `.dev.vars.example` to `.dev.vars`
 to add `http://localhost:3000`. Nothing in this repo creates a bucket, a DNS record or a deployment.
 
 Bucket layout:
