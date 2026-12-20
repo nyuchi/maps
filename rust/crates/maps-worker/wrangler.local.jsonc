@@ -32,7 +32,7 @@
 
   "vars": {
     "PUBLIC_BASE_URL": "https://maps.nyuchi.com",
-    "ALLOWED_ORIGINS": "https://weather.mukoko.com,https://weatherstations.nyuchi.com,https://kweli.mukoko.com",
+    "ALLOWED_ORIGINS": "https://weather.mukoko.com,https://weatherstations.nyuchi.com,https://kweli.mukoko.com,https://travel-info.co.zw,https://www.travel-info.co.zw",
     "ORIGIN_AUTH": "log",
     "ONDEMAND_REGIONS": "on",
     "TILES_KEY": "tiles/nyuchi-maps.pmtiles",
