@@ -5,6 +5,7 @@ import { test } from "node:test";
 import {
   checkArchive,
   cleanupPlan,
+  fallbackFromWrangler,
   featureBboxes,
   nextPointer,
   pickBuild,
@@ -233,4 +234,15 @@ test("smoke: the tile ETag names the archive", () => {
   assert.ok(servesArchive('"abc123-80:14/9605/9028"', '"abc123-80"'));
   assert.ok(!servesArchive('"old999:14/9605/9028"', '"abc123-80"'));
   assert.ok(!servesArchive('"abc:1/1/1"', ""));
+});
+
+test("fallback: TILES_KEY and TILES_VERSION from the real wrangler.jsonc", () => {
+  const text = readFileSync(
+    new URL("../../wrangler.jsonc", import.meta.url),
+    "utf8",
+  );
+  assert.deepEqual(fallbackFromWrangler(text), {
+    key: "tiles/nyuchi-maps.pmtiles",
+    version: "2",
+  });
 });

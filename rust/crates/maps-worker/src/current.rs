@@ -48,12 +48,8 @@ pub async fn current_archive(env: &Env, cfg: &Config) -> CurrentArchive {
         out
     };
     match read_pointer(env, cfg).await {
-        Ok(None) => {
-            if !matches!(prior, Some(None)) {
-                log_event("maps.pointer", json!({"result": "missing"}));
-            }
-            store(None)
-        }
+        // No pointer is the normal state before the first refresh: not logged.
+        Ok(None) => store(None),
         Ok(Some(p)) => {
             let changed = prior
                 .as_ref()

@@ -108,9 +108,7 @@ export async function currentArchive(
   try {
     const object = await env.MAPS_BUCKET.get(pointerKey(env));
     if (!object) {
-      if (have?.pointer !== null) {
-        logEvent("maps.pointer", { result: "missing" });
-      }
+      // No pointer is the normal state before the first refresh: not logged.
       held.set(env.MAPS_BUCKET, { at: now, pointer: null });
       return fromVars(env, defaultKey);
     }

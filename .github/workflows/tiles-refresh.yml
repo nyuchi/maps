@@ -125,12 +125,7 @@ jobs:
           set -euo pipefail
           # The fallback is what the Worker serves with no pointer:
           # TILES_KEY and TILES_VERSION from wrangler.jsonc.
-          node -e '
-            const t = require("fs").readFileSync("wrangler.jsonc", "utf8");
-            const v = (n) => (t.match(new RegExp(`"${n}":\\s*"([^"]*)"`)) || [])[1] || "";
-            console.log(`FALLBACK_KEY=${v("TILES_KEY")}`);
-            console.log(`FALLBACK_VERSION=${v("TILES_VERSION")}`);
-          ' >> "$GITHUB_ENV"
+          node scripts/tiles/refresh.mjs fallback --wrangler wrangler.jsonc >> "$GITHUB_ENV"
           : > current.json
           if [ "$HAVE_R2" != 1 ]; then exit 0; fi
           if aws s3api head-object --bucket "$BUCKET" --key "$POINTER_KEY" \
@@ -176,9 +171,11 @@ jobs:
             --force "${FORCE:-false}" > pick.json
           cat pick.json
           action=$(jq -r .action pick.json)
-          echo "action=${action}" >> "$GITHUB_OUTPUT"
-          echo "build=$(jq -r '.build // empty' pick.json)" >> "$GITHUB_OUTPUT"
-          echo "schema=$(jq -r '.version // empty' pick.json)" >> "$GITHUB_OUTPUT"
+          {
+            echo "action=${action}"
+            echo "build=$(jq -r '.build // empty' pick.json)"
+            echo "schema=$(jq -r '.version // empty' pick.json)"
+          } >> "$GITHUB_OUTPUT"
           if [ "$action" = "skip" ]; then
             echo "Nothing to do: $(jq -r .reason pick.json)" >> "$GITHUB_STEP_SUMMARY"
           fi

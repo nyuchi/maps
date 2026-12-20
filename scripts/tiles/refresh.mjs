@@ -283,6 +283,18 @@ export function cleanupPlan(objects, { current, nowMs, graceDays }) {
     .map((o) => o.Key);
 }
 
+// ---- fallback --------------------------------------------------------------
+
+/**
+ * TILES_KEY and TILES_VERSION from wrangler.jsonc: what the Worker serves
+ * when there is no pointer, and the first pointer's `previous`.
+ */
+export function fallbackFromWrangler(text) {
+  const v = (name) =>
+    (new RegExp(`"${name}"\\s*:\\s*"([^"]*)"`).exec(text) ?? [])[1] ?? "";
+  return { key: v("TILES_KEY"), version: v("TILES_VERSION") };
+}
+
 // ---- smoke -----------------------------------------------------------------
 
 /** The tile ETag the Worker sends for an archive: "<archive etag>:z/x/y". */
@@ -413,6 +425,16 @@ async function main() {
     return;
   }
 
+  if (cmd === "fallback") {
+    const { key, version } = fallbackFromWrangler(
+      readFileSync(a.wrangler ?? "wrangler.jsonc", "utf8"),
+    );
+    if (!key) fail("TILES_KEY not found in wrangler.jsonc");
+    console.log(`FALLBACK_KEY=${key}`);
+    console.log(`FALLBACK_VERSION=${version}`);
+    return;
+  }
+
   if (cmd === "rollback") {
     const p = rollbackPointer(readJson(a.current), new Date().toISOString());
     if (!p) fail("the live pointer names no previous archive to roll back to");
@@ -466,7 +488,7 @@ async function main() {
   }
 
   fail(
-    `unknown command ${cmd}; use pick, check, pointer, rollback, cleanup or smoke`,
+    `unknown command ${cmd}; use pick, check, pointer, rollback, cleanup, fallback or smoke`,
   );
 }
 
