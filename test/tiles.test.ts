@@ -156,11 +156,13 @@ describe("GET /v1/tiles/{z}/{x}/{y}.mvt", () => {
     expect(ok.headers.get("ETag")).toBe('"arch1:0/0/0"');
   });
 
-  it("recovers after a transient R2 error: 500, then 200", async () => {
+  it("recovers after a transient R2 error: 503, then 200", async () => {
     const { bucket } = await archiveBucket();
     const env = makeEnv(bucket);
     bucket.failNext = new Error("R2 hiccup");
-    expect((await call("/v1/tiles/0/0/0.mvt", env)).status).toBe(500);
+    const failed = await call("/v1/tiles/0/0/0.mvt", env);
+    expect(failed.status).toBe(503);
+    expect(failed.headers.get("Retry-After")).not.toBeNull();
     expect((await call("/v1/tiles/0/0/0.mvt", env)).status).toBe(200);
   });
 

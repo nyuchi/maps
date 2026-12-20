@@ -1,4 +1,5 @@
 import type { Header } from "pmtiles";
+import { guardedR2 } from "../breaker";
 import type { Env } from "../types";
 import { manifestKey, manifestTtlMs, logEvent } from "./config";
 import {
@@ -133,14 +134,18 @@ export async function loadManifest(env: Env): Promise<Loaded> {
   const have = loaded.get(env.MAPS_BUCKET);
   if (have && now - have.at < ttl) return have;
   try {
-    const object = await env.MAPS_BUCKET.get(manifestKey(env));
-    if (!object) {
+    // Through the R2 breaker: while it is open this throws at once and the
+    // last good copy is kept (below), with no R2 call.
+    const buf = await guardedR2(env, async () => {
+      const object = await env.MAPS_BUCKET.get(manifestKey(env));
+      return object ? (object as R2ObjectBody).arrayBuffer() : null;
+    });
+    if (!buf) {
       logEvent("maps.manifest", { result: "missing" });
       const empty = index(EMPTY_MANIFEST, now);
       loaded.set(env.MAPS_BUCKET, empty);
       return empty;
     }
-    const buf = await (object as R2ObjectBody).arrayBuffer();
     const parsed =
       buf.byteLength <= 1_000_000
         ? parseManifest(new TextDecoder().decode(buf))

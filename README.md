@@ -43,9 +43,12 @@ new maplibregl.Map({
 
 What a caller should know:
 
-- **Limit:** 1,800 requests a minute per IP address on `/v1`. Tiles served from
-  the edge cache do not count. Over the limit the answer is `429` with
-  `Retry-After: 60`.
+- **Limit:** 1,800 requests a minute per IP address on `/v1`. Tiles, glyphs and
+  sprites served from the edge cache do not count. Over the limit the answer is
+  `429` with `Retry-After: 60`.
+- **Outages:** if storage is slow or failing the answer is `503` with
+  `Retry-After`; cached tiles keep being served. See docs/ARCHITECTURE.md,
+  "Resilience".
 - **Credits:** show the credit from the TileJSON on every map; it is an ODbL
   condition. MapLibre shows it for you when it reads the style.
 - **What still needs your site added:** framing `/embed/` on your own pages, and

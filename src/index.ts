@@ -10,6 +10,7 @@ import {
   tileEncoding,
   tileExt,
 } from "./archive";
+import { StorageUnavailableError, guardedR2 } from "./breaker";
 import { attributionHtml } from "./credits";
 import { regionsOn } from "./regions/config";
 
@@ -68,6 +69,15 @@ export function createApp(
   const app = new Hono<AppEnv>();
 
   app.onError((err, c) => {
+    if (err instanceof StorageUnavailableError) {
+      // R2 is slow, failing, or its breaker is open: tell clients when to
+      // come back instead of letting them retry into the outage. Cached
+      // tiles keep being served; only misses get here.
+      console.error(err.message);
+      return jsonError(503, "archive_unavailable", {
+        "Retry-After": String(err.retryAfter),
+      });
+    }
     if (err instanceof ArchiveMissingError) {
       console.error(err.message);
       return jsonError(503, "archive_unavailable");
@@ -413,16 +423,23 @@ export function createApp(
   });
 
   /**
-   * Stream an R2 object. R2 evaluates If-None-Match itself (onlyIf), so a
-   * matching validator never transfers the body.
+   * Read an R2 object (through the R2 breaker and timeout). R2 evaluates
+   * If-None-Match itself (onlyIf), so a matching validator never transfers
+   * the body.
    */
   async function serveObject(
     c: Ctx,
     key: string,
     contentType: string,
   ): Promise<Response> {
-    const object = await c.env.MAPS_BUCKET.get(key, {
-      onlyIf: c.req.raw.headers,
+    const object = await guardedR2(c.env, async () => {
+      const o = await c.env.MAPS_BUCKET.get(key, {
+        onlyIf: c.req.raw.headers,
+      });
+      if (!o) return null;
+      const body =
+        "body" in o && o.body ? await (o as R2ObjectBody).arrayBuffer() : null;
+      return { httpEtag: o.httpEtag, body };
     });
     if (!object) {
       return jsonError(404, "not_found", { "Cache-Control": CACHE_MISS });
@@ -432,35 +449,74 @@ export function createApp(
       "Cache-Control": CACHE_ASSET,
       ETag: object.httpEtag,
     });
-    if (!("body" in object) || !object.body) {
+    if (!object.body) {
       return new Response(null, { status: 304, headers });
     }
     return new Response(object.body, { status: 200, headers });
+  }
+
+  /**
+   * Glyphs and sprites: answered from the edge cache when it holds them (no
+   * R2 read, no rate limit), otherwise limited and read once, and a 200 is
+   * stored. Keyed on origin + path, so a query string cannot bypass it.
+   */
+  async function edgeCachedAsset(
+    c: Ctx,
+    serve: () => Promise<Response>,
+  ): Promise<Response> {
+    const edge = c.env.EDGE_CACHE === "off" ? null : caches.default;
+    const url = new URL(c.req.url);
+    const key = new Request(`${url.origin}${url.pathname}`);
+    const hit = await fromEdge(c, edge, key);
+    if (hit) return hit;
+    const limited = await checkRateLimit(c);
+    if (limited) return limited;
+    const res = await serve();
+    if (!edge || res.status !== 200) return res;
+    const body = await res.arrayBuffer();
+    try {
+      c.executionCtx.waitUntil(
+        edge.put(
+          key,
+          new Response(body, {
+            status: 200,
+            headers: new Headers(res.headers),
+          }),
+        ),
+      );
+    } catch {
+      // No execution context (tests): skip the write.
+    }
+    return new Response(body, { status: 200, headers: res.headers });
   }
 
   app.get("/v1/fonts/:stack/:file", async (c) => {
     const names = parseFontStack(c.req.param("stack"));
     const range = parseFontRange(c.req.param("file"));
     if (!names || !range) return jsonError(400, "invalid_font_request");
-    // A stack lists fallbacks: the first font we hold wins.
-    for (const name of names) {
-      const res = await serveObject(
-        c,
-        `fonts/${name}/${range}.pbf`,
-        "application/x-protobuf",
-      );
-      if (res.status !== 404) return res;
-    }
-    return jsonError(404, "not_found", { "Cache-Control": CACHE_MISS });
+    return edgeCachedAsset(c, async () => {
+      // A stack lists fallbacks: the first font we hold wins.
+      for (const name of names) {
+        const res = await serveObject(
+          c,
+          `fonts/${name}/${range}.pbf`,
+          "application/x-protobuf",
+        );
+        if (res.status !== 404) return res;
+      }
+      return jsonError(404, "not_found", { "Cache-Control": CACHE_MISS });
+    });
   });
 
   app.get("/v1/sprites/:file", async (c) => {
     const sprite = parseSpriteFile(c.req.param("file"));
     if (!sprite) return jsonError(400, "invalid_sprite_request");
-    return serveObject(
-      c,
-      `sprites/${sprite.name}${sprite.retina ? "@2x" : ""}.${sprite.ext}`,
-      sprite.ext === "json" ? "application/json" : "image/png",
+    return edgeCachedAsset(c, () =>
+      serveObject(
+        c,
+        `sprites/${sprite.name}${sprite.retina ? "@2x" : ""}.${sprite.ext}`,
+        sprite.ext === "json" ? "application/json" : "image/png",
+      ),
     );
   });
 

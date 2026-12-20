@@ -253,6 +253,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "404": {$ref: "#/components/responses/NotFound"}
         "429": {$ref: "#/components/responses/RateLimited"}
+        "503": {$ref: "#/components/responses/ArchiveUnavailable"}
   /v1/sprites/{name}.{ext}:
     get:
       tags: [Assets]
@@ -281,6 +282,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "404": {$ref: "#/components/responses/NotFound"}
         "429": {$ref: "#/components/responses/RateLimited"}
+        "503": {$ref: "#/components/responses/ArchiveUnavailable"}
 components:
   parameters:
     Source:
@@ -386,14 +388,20 @@ components:
     RateLimited:
       description: |
         Too many requests from this IP. Retry after `Retry-After` seconds.
-        Tiles are counted only when they miss the edge cache.
+        Tiles, glyphs and sprites are counted only when they miss the edge
+        cache.
       headers:
         Retry-After: {schema: {type: integer}}
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
     ArchiveUnavailable:
-      description: The PMTiles archive is not in the bucket.
+      description: |
+        Storage cannot answer: the PMTiles archive is not in the bucket, or
+        storage is slow or failing. In the second case `Retry-After` says when
+        to try again. Anything already in the edge cache is still served.
+      headers:
+        Retry-After: {schema: {type: integer}}
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
