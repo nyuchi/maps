@@ -265,7 +265,7 @@ export function createApp(
     edge: Cache | null,
     fallbackKey: Request,
   ): Promise<Response> {
-    if (mayCreateDemand(c.env, c.req.raw.headers)) {
+    if (await mayCreateDemand(c.env, c.req.raw.headers)) {
       defer(
         c,
         reportDemand(c.env, {
