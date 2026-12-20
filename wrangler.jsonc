@@ -97,6 +97,14 @@
     { "tag": "v1-demand-ledger", "new_sqlite_classes": ["DemandLedger"] },
   ],
 
+  // Usage counting (src/usage.ts, docs/usage.md): one data point per request
+  // naming the calling app, never an IP or a URL. Workers Analytics Engine
+  // creates the dataset on the first write, so nothing has to be made first.
+  // Read it back with scripts/usage-report.mjs.
+  "analytics_engine_datasets": [
+    { "binding": "USAGE", "dataset": "nyuchi_maps_usage" },
+  ],
+
   "observability": {
     "enabled": true,
   },
