@@ -1,7 +1,7 @@
 // Embed builder: turns the form into an embed URL, previews it in an iframe on
 // THIS origin, and writes the iframe and script snippets. There is no key
-// handling: keys arrive with the Maps API, and the only gate on who may frame
-// the embed page is the frame-ancestors list the service itself sends, which
+// handling: keys arrive with the Maps API. Who may frame the embed page is the
+// frame-ancestors policy the service itself sends (today: any website), which
 // this page reads and shows.
 const form = document.getElementById("embed-form");
 const preview = document.getElementById("preview");
@@ -146,7 +146,12 @@ async function readAncestors() {
         li.dataset.slot = "badge";
         li.className =
           "inline-flex items-center rounded-sm bg-muted px-3.5 py-px text-body-sm font-mono";
-        li.textContent = entry === "'self'" ? "this site (the preview)" : entry;
+        li.textContent =
+          entry === "'self'"
+            ? "this site (the preview)"
+            : entry === "*"
+              ? "any website"
+              : entry;
         return li;
       }),
     );

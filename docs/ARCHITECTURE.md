@@ -19,8 +19,8 @@ MapLibre ──GET──► CORS (open: Access-Control-Allow-Origin: *)
    and a preflight is `204`. The answer does not depend on the `Origin`, so
    there is no `Vary: Origin` and one cached copy serves every site. The
    builder's `/internal` routes get no CORS headers. `ALLOWED_ORIGINS` (an
-   exact or `https://*.host` list) is no longer CORS: it gates who may frame
-   `/embed/` and who may record region demand, and nothing else.
+   exact or `https://*.host` list) is no longer CORS and no longer gates the
+   embed: it decides who may record region demand, and nothing else.
 2. **Rate limit** (`src/ratelimit.ts`), keyed by `CF-Connecting-IP`, 1800 a
    minute. It fails open so a limiter fault cannot take the map down. Non-tile
    `/v1` routes are limited up front; tile requests only on an edge-cache miss,
@@ -95,11 +95,12 @@ untouched and the Worker stays small (MapLibre is an asset, not Worker code).
 `nosniff`, no referrer, `geolocation=(self)`; `public, max-age=60` for HTML and
 a year `immutable` for content-hashed or version-named files.
 
-`/embed/` is the one page other sites may frame. Its CSP is the dashboard's
-with `frame-ancestors 'self'` plus the valid host entries of `ALLOWED_ORIGINS`;
-nothing in the request (query, headers, referrer) can add to it, so a hostile
-URL cannot widen it. There is no key handling: per-key origin lists arrive with
-the Maps API, and this allow-list goes away with `ALLOWED_ORIGINS`. The credits
+`/embed/` is the one page other sites may frame, and any site may: its CSP is
+the dashboard's without `frame-src` and with `frame-ancestors *`. The page is a
+read-only map with no forms, sign-in or credentials, so there is nothing to
+click-jack, and the tiles it loads are the same open `/v1` routes under the
+same per-IP rate limit. The policy is a constant: nothing in the request
+(query, headers, referrer) changes it. The credits
 are MapLibre's attribution control reading the TileJSON; no parameter hides it.
 
 `site/` is an Astro 7 project with its own `package.json` and lockfile (the
