@@ -46,6 +46,8 @@ export interface Env {
   DEMAND_NEW_CELLS_PER_DAY?: string;
   DEMAND_MAX_PENDING?: string;
   UPSTREAM_TILES_PER_DAY?: string;
+  /** Analytics Engine dataset for per-app usage counts (src/usage.ts). */
+  USAGE?: AnalyticsEngineDataset;
   /** Set to "off" to skip the Cache API (tests). */
   EDGE_CACHE?: string;
 }

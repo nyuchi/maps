@@ -27,6 +27,7 @@ import { cellId, type Cell } from "./regions/grid";
 import { internal } from "./regions/internal";
 import { classify, loadManifest } from "./regions/manifest";
 import { cors } from "./cors";
+import { usage } from "./usage";
 import { originAuth } from "./originauth";
 import {
   CACHE_ASSET,
@@ -80,6 +81,10 @@ export function createApp(
   });
 
   app.notFound(() => jsonError(404, "not_found"));
+
+  // Usage counting first, so it sees every request's final status. It writes
+  // no personal data and never changes a response: see src/usage.ts.
+  app.use("*", usage);
 
   app.use("*", cors);
 
