@@ -53,8 +53,9 @@ MapLibre ──GET──► CORS (open: Access-Control-Allow-Origin: *)
    `Cache-Control: public, max-age=86400, s-maxage=2592000,
 stale-while-revalidate=86400`, and `304` on `If-None-Match`. Successful
    tiles are also stored in the Cache API under a key of origin + path +
-   `TILES_VERSION` only (a query string cannot bypass it; bumping the var
-   retires every tile of a replaced archive). CORS headers are applied after the
+   the archive version only: the pointer's `version`, or `TILES_VERSION` when
+   there is no pointer (a query string cannot bypass it; a new version retires
+   every tile of a replaced archive). CORS headers are applied after the
    cache so one cached object serves every allowed origin.
 
 Status codes: a tile absent from the archive but inside its zoom range is `204`
@@ -277,9 +278,41 @@ nonce on every attempt, retries included.
 
 The archive is a Protomaps build (OpenStreetMap, ODbL). The first slice is a
 regional extract (see `scripts/build-extract.md`); planet versus regional is the
-owner's decision. Updates are manual for now: rebuild, upload over the same
-key, bump `TILES_VERSION` and deploy (see `scripts/build-extract.md`). A
-scheduled refresh (a cron Worker) is a later step.
+owner's decision.
+
+Updates are weekly and automatic. `.github/workflows/tiles-refresh.yml` runs
+every Monday: it cuts the extract from the newest Protomaps daily build, checks
+it (tile type, gzip, zooms, bounds covering both regions, size against the live
+archive, street-level tiles in ten cities), uploads it to R2 under a new key
+(`tiles/basemap/<build>-<run>.pmtiles`), checks the uploaded object the same
+way, and only then rewrites the pointer `tiles/current.json`
+([`src/current.ts`](../src/current.ts)). It then smoke-tests
+`maps.nyuchi.com` and puts the old pointer back if that fails.
+
+```text
+tiles/current.json  {"key": "tiles/basemap/20261220-<run>.pmtiles",
+                     "version": "b20261220-<run>", "build": "20261220",
+                     "previous": {"key": ..., "version": ...}, ...}
+```
+
+The Worker reads the pointer once a minute per isolate. Its `key` is the live
+archive and its `version` replaces `TILES_VERSION` in the edge cache key, so a
+switch retires every cached tile of the old archive at once with no purge and
+no deploy, and a deploy cannot undo it. With no pointer, or before the first
+good read of one, the Worker uses `TILES_KEY` and `TILES_VERSION` as before;
+an unreadable pointer keeps the last good one. Browsers may keep a tile for up
+to a day (`max-age`), so a switch is fully visible within a day.
+
+Rollback is a manual run of the workflow in `rollback` mode: it points the map
+back at `previous` under a fresh version and holds that build until a newer
+one is published. The live and previous archives are always kept; older
+refreshed archives are deleted 14 days after they were replaced. The original
+`tiles/nyuchi-maps.pmtiles` is never deleted by the job. A failed run opens an
+issue titled "Map tile refresh failed" (or comments on the open one), and the
+next good run closes it.
+
+There is no minutely OSM replication: the source is Protomaps' daily planet
+build, so the map is at most about a week behind OpenStreetMap.
 
 ## Out of scope
 

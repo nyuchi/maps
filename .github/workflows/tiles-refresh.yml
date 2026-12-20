@@ -1,0 +1,400 @@
+# Refreshes the base map from OpenStreetMap once a week.
+#
+# Cuts the regional extract (scripts/build-extract.md) from the newest
+# Protomaps daily planet build, checks it, uploads it to R2 under a new key,
+# checks the uploaded object, then switches the live archive by rewriting the
+# pointer tiles/current.json (src/current.ts). No deploy is involved, so the
+# switch survives deploys and a deploy cannot undo it. The pointer's version
+# is the edge cache key segment, so the switch retires every cached tile of
+# the old archive at once.
+#
+# After the switch it smoke-tests maps.nyuchi.com; if that fails it puts the
+# old pointer back. The previous archive is kept for rollback, older refreshed
+# archives are deleted after a grace period, and a failure opens (or comments
+# on) an issue in this repository.
+#
+# Manual runs: mode "dry-run" extracts and checks without touching R2;
+# "rollback" points the map back at the previous archive.
+#
+# Needs the GitHub Environment `tiles-refresh` (owner-created) holding:
+#   secrets   R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY: an R2 API token with
+#             Object Read & Write on the bucket nyuchi-maps only
+#   variable  CLOUDFLARE_ACCOUNT_ID
+# No Cloudflare API token is used: nothing here deploys, purges or edits the
+# Worker. Never runs on pull requests, so no PR can reach the R2 keys.
+
+name: Refresh map tiles
+
+on:
+  schedule:
+    # Mondays 03:40 UTC. Protomaps publishes a build around 09:00 UTC each
+    # day, so this picks Sunday's, and keeps the past week's builds.
+    - cron: "40 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: refresh, dry-run (extract and check only), or rollback
+        type: choice
+        options: [refresh, dry-run, rollback]
+        default: refresh
+      build:
+        description: Protomaps build date YYYYMMDD (empty for the newest)
+        type: string
+        required: false
+      force:
+        description: Refresh even when the live archive is already that build
+        type: boolean
+        default: false
+
+concurrency:
+  group: tiles-refresh
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "24"
+  BUCKET: nyuchi-maps
+  POINTER_KEY: tiles/current.json
+  ARCHIVE_PREFIX: tiles/basemap/
+  PUBLIC_URL: https://maps.nyuchi.com
+  MAXZOOM: "14"
+  # Major version of the Protomaps tile schema the styles are built for
+  # (@protomaps/basemaps 5.x reads schema 4). A build of another major fails
+  # the run instead of being served.
+  SCHEMA_MAJOR: "4"
+  # Days a superseded archive is kept beyond the live and previous ones.
+  GRACE_DAYS: "14"
+  PMTILES_VERSION: "1.31.2"
+  PMTILES_SHA256: 3ed7dbf4ec2e6dfe5e25b6f70d1ffc932729f93c86db353bf514dd71010a312f
+  # R2 does not accept the AWS CLI's default request checksums.
+  AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+  AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+  AWS_DEFAULT_REGION: auto
+  AWS_EC2_METADATA_DISABLED: "true"
+
+jobs:
+  refresh:
+    name: Refresh
+    if: github.repository == 'nyuchi/maps'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment:
+      name: tiles-refresh
+    env:
+      MODE: ${{ inputs.mode || 'refresh' }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    outputs:
+      action: ${{ steps.pick.outputs.action }}
+      build: ${{ steps.pick.outputs.build }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Check R2 credentials
+        run: |
+          # Reports only whether each value exists, never the value.
+          missing=0
+          for name in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY ACCOUNT_ID; do
+            if [ -z "${!name}" ]; then
+              missing=1
+            fi
+          done
+          if [ "$missing" = 1 ]; then
+            if [ "$MODE" = "dry-run" ]; then
+              echo "::warning::R2 credentials are not set; the dry run checks the extract only."
+              echo "HAVE_R2=0" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            echo "::error::Set the secrets R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY and the variable" \
+              "CLOUDFLARE_ACCOUNT_ID in the tiles-refresh environment."
+            exit 1
+          fi
+          echo "HAVE_R2=1" >> "$GITHUB_ENV"
+          echo "R2_ENDPOINT=https://${ACCOUNT_ID}.r2.cloudflarestorage.com" >> "$GITHUB_ENV"
+
+      - name: Read the live pointer and the fallback archive
+        run: |
+          set -euo pipefail
+          # The fallback is what the Worker serves with no pointer:
+          # TILES_KEY and TILES_VERSION from wrangler.jsonc.
+          node -e '
+            const t = require("fs").readFileSync("wrangler.jsonc", "utf8");
+            const v = (n) => (t.match(new RegExp(`"${n}":\\s*"([^"]*)"`)) || [])[1] || "";
+            console.log(`FALLBACK_KEY=${v("TILES_KEY")}`);
+            console.log(`FALLBACK_VERSION=${v("TILES_VERSION")}`);
+          ' >> "$GITHUB_ENV"
+          : > current.json
+          if [ "$HAVE_R2" != 1 ]; then exit 0; fi
+          if aws s3api head-object --bucket "$BUCKET" --key "$POINTER_KEY" \
+              --endpoint-url "$R2_ENDPOINT" > /dev/null 2> head.err; then
+            aws s3api get-object --bucket "$BUCKET" --key "$POINTER_KEY" \
+              --endpoint-url "$R2_ENDPOINT" current.json > /dev/null
+            echo "Live pointer:"; cat current.json; echo
+          elif grep -qE '\(404\)|Not Found' head.err; then
+            echo "No pointer yet: the Worker serves TILES_KEY from wrangler.jsonc."
+          else
+            cat head.err
+            echo "::error::Could not read the live pointer from R2."
+            exit 1
+          fi
+
+      - name: Roll back to the previous archive
+        if: env.MODE == 'rollback'
+        run: |
+          set -euo pipefail
+          node scripts/tiles/refresh.mjs rollback --current current.json > next.json
+          cat next.json
+          aws s3api put-object --bucket "$BUCKET" --key "$POINTER_KEY" \
+            --body next.json --content-type application/json \
+            --cache-control no-store --endpoint-url "$R2_ENDPOINT" > /dev/null
+          {
+            echo "### Map tiles rolled back"
+            echo
+            echo '```json'
+            cat next.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Pick a Protomaps build
+        id: pick
+        if: env.MODE != 'rollback'
+        env:
+          BUILD: ${{ inputs.build }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          node scripts/tiles/refresh.mjs pick --current current.json \
+            --schema-major "$SCHEMA_MAJOR" --build "${BUILD:-}" \
+            --force "${FORCE:-false}" > pick.json
+          cat pick.json
+          action=$(jq -r .action pick.json)
+          echo "action=${action}" >> "$GITHUB_OUTPUT"
+          echo "build=$(jq -r '.build // empty' pick.json)" >> "$GITHUB_OUTPUT"
+          echo "schema=$(jq -r '.version // empty' pick.json)" >> "$GITHUB_OUTPUT"
+          if [ "$action" = "skip" ]; then
+            echo "Nothing to do: $(jq -r .reason pick.json)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Make room on the runner
+        if: steps.pick.outputs.action == 'refresh'
+        run: |
+          set -euo pipefail
+          # The extract is about 8 GB; the hosted runner keeps big toolchains
+          # this job does not use.
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+          work="$RUNNER_TEMP/tiles"
+          if [ -d /mnt ] && [ "$(df --output=avail -B1 /mnt | tail -1)" -gt "$(df --output=avail -B1 "$RUNNER_TEMP" | tail -1)" ]; then
+            sudo mkdir -p /mnt/tiles && sudo chown "$(id -u):$(id -g)" /mnt/tiles
+            work=/mnt/tiles
+          fi
+          mkdir -p "$work"
+          avail=$(df --output=avail -B1 "$work" | tail -1)
+          echo "Working in ${work}: $((avail / 1000000000)) GB free"
+          if [ "$avail" -lt 20000000000 ]; then
+            echo "::error::Need 20 GB free for the extract, have $((avail / 1000000000)) GB."
+            exit 1
+          fi
+          echo "WORK=${work}" >> "$GITHUB_ENV"
+
+      - name: Install the pmtiles CLI
+        if: steps.pick.outputs.action == 'refresh'
+        run: |
+          set -euo pipefail
+          tarball="go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$tarball" \
+            "https://github.com/protomaps/go-pmtiles/releases/download/v${PMTILES_VERSION}/${tarball}"
+          echo "${PMTILES_SHA256}  $RUNNER_TEMP/$tarball" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/pmtiles"
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP/pmtiles" pmtiles
+          sudo install -m 0755 "$RUNNER_TEMP/pmtiles/pmtiles" /usr/local/bin/pmtiles
+          pmtiles version
+
+      - name: Extract Africa and South East Asia
+        if: steps.pick.outputs.action == 'refresh'
+        timeout-minutes: 60
+        env:
+          BUILD: ${{ steps.pick.outputs.build }}
+        run: |
+          set -euo pipefail
+          # Reads only the byte ranges it needs from the remote build; the
+          # Protomaps docs ask for a copy in our own storage, not hotlinking.
+          src="https://build.protomaps.com/${BUILD}.pmtiles"
+          out="$WORK/${BUILD}.pmtiles"
+          pmtiles extract "$src" "$out" --region=scripts/extract-regions.geojson \
+            --maxzoom="$MAXZOOM" --dry-run
+          pmtiles extract "$src" "$out" --region=scripts/extract-regions.geojson \
+            --maxzoom="$MAXZOOM" --download-threads=4
+          pmtiles verify "$out"
+          echo "ARCHIVE=${out}" >> "$GITHUB_ENV"
+          echo "ARCHIVE_BYTES=$(stat -c %s "$out")" >> "$GITHUB_ENV"
+
+      - name: Check the extract
+        if: steps.pick.outputs.action == 'refresh'
+        run: |
+          set -euo pipefail
+          prev=0
+          if [ ! -s current.json ] && [ "$HAVE_R2" = 1 ]; then
+            # First refresh: compare the size with the archive TILES_KEY names.
+            prev=$(aws s3api head-object --bucket "$BUCKET" --key "$FALLBACK_KEY" \
+              --endpoint-url "$R2_ENDPOINT" --query ContentLength --output text || echo 0)
+          fi
+          node scripts/tiles/refresh.mjs check --archive "$ARCHIVE" \
+            --maxzoom "$MAXZOOM" --bytes "$ARCHIVE_BYTES" \
+            --current current.json --previous-bytes "$prev" > check.json
+          jq -c '.problems' check.json
+
+      - name: Upload to R2 under a new key
+        if: steps.pick.outputs.action == 'refresh' && env.MODE == 'refresh'
+        env:
+          BUILD: ${{ steps.pick.outputs.build }}
+        run: |
+          set -euo pipefail
+          # A new key every run: the live archive is never overwritten.
+          key="${ARCHIVE_PREFIX}${BUILD}-${GITHUB_RUN_ID}.pmtiles"
+          aws configure set default.s3.multipart_chunksize 128MB
+          aws configure set default.s3.max_concurrent_requests 8
+          aws s3 cp "$ARCHIVE" "s3://${BUCKET}/${key}" --endpoint-url "$R2_ENDPOINT" \
+            --content-type application/octet-stream --only-show-errors
+          size=$(aws s3api head-object --bucket "$BUCKET" --key "$key" \
+            --endpoint-url "$R2_ENDPOINT" --query ContentLength --output text)
+          if [ "$size" != "$ARCHIVE_BYTES" ]; then
+            echo "::error::Uploaded ${size} bytes, expected ${ARCHIVE_BYTES}."
+            exit 1
+          fi
+          etag=$(aws s3api head-object --bucket "$BUCKET" --key "$key" \
+            --endpoint-url "$R2_ENDPOINT" --query ETag --output text)
+          echo "NEW_KEY=${key}" >> "$GITHUB_ENV"
+          echo "NEW_ETAG=${etag}" >> "$GITHUB_ENV"
+
+      - name: Check the uploaded object
+        if: steps.pick.outputs.action == 'refresh' && env.MODE == 'refresh'
+        run: |
+          set -euo pipefail
+          # The same checks, read back from R2 through the S3 API.
+          node scripts/tiles/refresh.mjs check --archive "$NEW_KEY" \
+            --bucket "s3://${BUCKET}?endpoint=${R2_ENDPOINT}&region=auto&use_path_style=true" \
+            --maxzoom "$MAXZOOM" --bytes "$ARCHIVE_BYTES" \
+            --current current.json --previous-bytes "$ARCHIVE_BYTES" > remote-check.json
+          jq -c '.problems' remote-check.json
+
+      - name: Switch the live archive
+        id: switch
+        if: steps.pick.outputs.action == 'refresh' && env.MODE == 'refresh'
+        env:
+          BUILD: ${{ steps.pick.outputs.build }}
+          SCHEMA: ${{ steps.pick.outputs.schema }}
+        run: |
+          set -euo pipefail
+          # The ETag of the archive being replaced, for the smoke test.
+          old_key=$(jq -r '.key // empty' current.json 2>/dev/null || true)
+          old_key=${old_key:-$FALLBACK_KEY}
+          old_etag=$(aws s3api head-object --bucket "$BUCKET" --key "$old_key" \
+            --endpoint-url "$R2_ENDPOINT" --query ETag --output text 2>/dev/null || true)
+          echo "OLD_ETAG=${old_etag}" >> "$GITHUB_ENV"
+          node scripts/tiles/refresh.mjs pointer --current current.json \
+            --build "$BUILD" --run "$GITHUB_RUN_ID" --key "$NEW_KEY" \
+            --bytes "$ARCHIVE_BYTES" --schema "$SCHEMA" \
+            --fallback-key "$FALLBACK_KEY" --fallback-version "$FALLBACK_VERSION" > next.json
+          cat next.json
+          aws s3api put-object --bucket "$BUCKET" --key "$POINTER_KEY" \
+            --body next.json --content-type application/json \
+            --cache-control no-store --endpoint-url "$R2_ENDPOINT" > /dev/null
+
+      - name: Smoke test maps.nyuchi.com
+        if: steps.switch.outcome == 'success'
+        run: |
+          set -euo pipefail
+          # Each isolate holds the pointer for 60 seconds.
+          sleep 90
+          node scripts/tiles/refresh.mjs smoke --url "$PUBLIC_URL" \
+            --maxzoom "$MAXZOOM" --etag "$NEW_ETAG" --old-etag "$OLD_ETAG"
+
+      - name: Put the old pointer back
+        if: failure() && steps.switch.outcome == 'success'
+        run: |
+          set -euo pipefail
+          if [ -s current.json ]; then
+            aws s3api put-object --bucket "$BUCKET" --key "$POINTER_KEY" \
+              --body current.json --content-type application/json \
+              --cache-control no-store --endpoint-url "$R2_ENDPOINT" > /dev/null
+          else
+            # There was no pointer: removing it restores TILES_KEY.
+            aws s3api delete-object --bucket "$BUCKET" --key "$POINTER_KEY" \
+              --endpoint-url "$R2_ENDPOINT" > /dev/null
+          fi
+          echo "::error::The new archive failed the smoke test; the map is back on the previous one."
+
+      - name: Delete superseded archives
+        if: steps.switch.outcome == 'success'
+        run: |
+          set -euo pipefail
+          aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "$ARCHIVE_PREFIX" \
+            --endpoint-url "$R2_ENDPOINT" --output json > list.json
+          aws s3api get-object --bucket "$BUCKET" --key "$POINTER_KEY" \
+            --endpoint-url "$R2_ENDPOINT" live.json > /dev/null
+          node scripts/tiles/refresh.mjs cleanup --list list.json --current live.json \
+            --grace-days "$GRACE_DAYS" > delete.json
+          for key in $(jq -r '.[]' delete.json); do
+            echo "Deleting ${key}"
+            aws s3api delete-object --bucket "$BUCKET" --key "$key" \
+              --endpoint-url "$R2_ENDPOINT" > /dev/null
+          done
+
+      - name: Summary
+        if: always() && steps.pick.outputs.action == 'refresh'
+        env:
+          BUILD: ${{ steps.pick.outputs.build }}
+          SWITCHED: ${{ steps.switch.outcome }}
+        run: |
+          {
+            echo "### Map tiles: Protomaps build ${BUILD} (mode ${MODE})"
+            echo
+            echo "- Extract: ${ARCHIVE_BYTES:-?} bytes"
+            echo "- Uploaded as: ${NEW_KEY:-not uploaded}"
+            echo "- Switched: ${SWITCHED}"
+            echo
+            echo "Map data © OpenStreetMap contributors (ODbL), via the Protomaps basemap."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # One issue tracks failures: opened on the first, commented on after, and
+  # closed by the next successful run.
+  report:
+    name: Report
+    needs: refresh
+    if: always() && github.repository == 'nyuchi/maps' && needs.refresh.result != 'skipped' && needs.refresh.result != 'cancelled'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RESULT: ${{ needs.refresh.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      TITLE: Map tile refresh failed
+    steps:
+      - name: Open, update or close the failure issue
+        run: |
+          set -euo pipefail
+          number=$(gh api "repos/${GH_REPO}/issues?state=open&per_page=100" \
+            --jq "map(select(.title == \"${TITLE}\" and (.pull_request | not))) | .[0].number // empty")
+          if [ "$RESULT" = "failure" ]; then
+            body="The weekly map refresh failed: ${RUN_URL}. The map keeps serving the previous archive."
+            if [ -n "$number" ]; then
+              gh api "repos/${GH_REPO}/issues/${number}/comments" -f body="$body" > /dev/null
+            else
+              gh api "repos/${GH_REPO}/issues" -f title="$TITLE" -f body="$body" > /dev/null
+            fi
+          elif [ "$RESULT" = "success" ] && [ -n "$number" ]; then
+            gh api "repos/${GH_REPO}/issues/${number}/comments" \
+              -f body="The refresh succeeded again: ${RUN_URL}." > /dev/null
+            gh api -X PATCH "repos/${GH_REPO}/issues/${number}" -f state=closed > /dev/null
+          fi

@@ -1,8 +1,9 @@
 # Building a regional PMTiles extract
 
 This documents how to produce the archive the map page shows: all of Africa
-(with Madagascar and the nearby islands) and South East Asia. **It is documentation only. Nothing here is run by CI, and
-nothing in this repo runs it.** An extract reads only the byte ranges it needs
+(with Madagascar and the nearby islands) and South East Asia. The weekly
+workflow `.github/workflows/tiles-refresh.yml` runs these same steps on its own
+(see "Refreshing" below); this page is for running them by hand. An extract reads only the byte ranges it needs
 from the remote Protomaps build, so it downloads a few tens of MB, not the
 planet. Do not download a full planet file for this.
 
@@ -110,14 +111,27 @@ need an S3-compatible client such as `rclone` instead of `wrangler`.
 
 ## Refreshing
 
-Edge-cached tiles live for up to 30 days, so replacing the object alone leaves
-stale tiles in the cache. A refresh has three mandatory steps:
+The workflow `.github/workflows/tiles-refresh.yml` refreshes the archive every
+Monday and needs nobody (see `docs/ARCHITECTURE.md`, "Data and updates"). It
+never overwrites the live archive: each run uploads under a new key,
+`tiles/basemap/<build>-<run>.pmtiles`, and switches by rewriting the pointer
+`tiles/current.json`, whose `version` is the edge cache key segment. No deploy
+is needed and a deploy does not undo it.
 
-1. Rebuild from a newer `BUILD` date and upload over the same key.
-2. Bump `TILES_VERSION` in `wrangler.jsonc` (for example `"2"`) and deploy. It
-   is part of the edge cache key, so every tile cached from the old archive is
-   retired at once.
-3. Check `GET /v1/tiles.json` and a few tiles.
+By hand, from the Actions tab ("Refresh map tiles", Run workflow):
 
-The Worker also notices the replaced object by ETag on its next range read, but
-that does not clear the Cache API; `TILES_VERSION` does.
+- `refresh` with a `build` date picks that build instead of the newest
+  (Protomaps keeps the past week's builds); `force` refreshes even when the
+  live archive is already that build.
+- `dry-run` extracts and checks without touching R2.
+- `rollback` points the map back at the previous archive.
+
+It needs the GitHub Environment `tiles-refresh` with the secrets
+`R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` (an R2 API token with Object Read
+& Write on the bucket `nyuchi-maps` only) and the variable
+`CLOUDFLARE_ACCOUNT_ID`.
+
+Without the workflow, a manual refresh is: upload the new archive under a new
+key, then write `tiles/current.json` with that `key`, a new `version` and the
+old pair as `previous`. Uploading over the live key is not safe: edge-cached
+tiles live for up to 30 days and are keyed by the version, not the object.

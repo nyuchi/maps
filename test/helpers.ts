@@ -23,6 +23,8 @@ export class StubBucket {
   readonly gets: GetCall[] = [];
   /** When set, the next get() rejects with it (a transient R2 fault). */
   failNext: Error | null = null;
+  /** When set, only a get() of this key consumes failNext. */
+  failKey: string | null = null;
 
   put(key: string, data: Uint8Array | string, etag = "etag1"): this {
     const bytes =
@@ -39,7 +41,7 @@ export class StubBucket {
     },
   ): Promise<unknown> {
     this.gets.push({ key, range: options?.range });
-    if (this.failNext) {
+    if (this.failNext && (this.failKey === null || this.failKey === key)) {
       const err = this.failNext;
       this.failNext = null;
       throw err;

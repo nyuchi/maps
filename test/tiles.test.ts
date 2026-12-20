@@ -160,6 +160,9 @@ describe("GET /v1/tiles/{z}/{x}/{y}.mvt", () => {
     const { bucket } = await archiveBucket();
     const env = makeEnv(bucket);
     bucket.failNext = new Error("R2 hiccup");
+    // The archive read fails, not the pointer read (src/current.ts), which
+    // falls back to the vars on an error.
+    bucket.failKey = "tiles/test.pmtiles";
     expect((await call("/v1/tiles/0/0/0.mvt", env)).status).toBe(500);
     expect((await call("/v1/tiles/0/0/0.mvt", env)).status).toBe(200);
   });

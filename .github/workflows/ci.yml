@@ -39,6 +39,8 @@ jobs:
       - run: npm ci
       # The Workers Vitest suite, against stubbed R2 and rate limiter.
       - run: npm test
+      # The weekly tile refresh's decisions (Node built-ins only).
+      - run: node --test scripts/tiles/refresh.test.mjs
 
   typecheck:
     name: Typecheck

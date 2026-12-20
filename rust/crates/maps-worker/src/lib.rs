@@ -7,6 +7,7 @@
 //! `/v1`, and the `/v1` handlers.
 
 mod config;
+mod current;
 mod edge;
 mod fault;
 mod js;

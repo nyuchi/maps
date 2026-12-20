@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use maps_core::cors;
+use maps_core::current::CurrentArchive;
 use maps_core::http::{
     CACHE_ASSET, CACHE_EMPTY, CACHE_MISS, CACHE_TILE, NO_STORE, base_url, error_body, etag_matches,
 };
@@ -354,7 +355,8 @@ impl App {
 
     async fn ready(&self) -> R<Response> {
         let bucket = self.env.bucket("MAPS_BUCKET")?;
-        match bucket.head(self.cfg.tiles_key()).await {
+        let live = crate::current::current_archive(&self.env, &self.cfg).await;
+        match bucket.head(&live.key).await {
             Ok(Some(_)) => Ok(js::response(
                 200,
                 &[
@@ -441,8 +443,18 @@ impl App {
         )?)
     }
 
+    /// The archive a source reads and the version that keys its cached
+    /// tiles: the pointer's for the base map when there is one, else the vars.
+    async fn live_archive(&self, id: &str) -> CurrentArchive {
+        if id == DEFAULT_SOURCE_ID {
+            crate::current::current_archive(&self.env, &self.cfg).await
+        } else {
+            self.cfg.archive_from_vars()
+        }
+    }
+
     async fn tile_json(&self, id: &str) -> R<Response> {
-        let key = self.cfg.tiles_key().to_string();
+        let key = self.live_archive(id).await.key;
         let source = self.archive_source(&key)?;
         let archive = Archive::new(&source, caches());
         let header = archive.header().await?;
@@ -680,22 +692,25 @@ impl App {
             return Ok(js::json_error(400, "invalid_tile_coordinates", &[])?);
         };
         let edge = self.edge();
+        // The live archive and its version: the pointer object's when there is
+        // one (src/current.rs), else TILES_KEY and TILES_VERSION.
+        let CurrentArchive { key, version } = self.live_archive(id).await;
         // Key on origin + path + the archive version only: a query string must
-        // not bypass the cache, and bumping TILES_VERSION retires every cached
-        // tile of a replaced archive.
+        // not bypass the cache, and switching the archive (a new pointer
+        // version, or a bumped TILES_VERSION) retires every cached tile of the
+        // old one.
         let origin = self.url.origin().ascii_serialization();
         let key_for = |suffix: &str| {
             format!(
                 "{origin}{}?v={}{suffix}",
                 self.url.path(),
-                encode_uri_component(self.cfg.tiles_version.as_deref().unwrap_or(""))
+                encode_uri_component(&version)
             )
         };
         let primary_key = key_for("");
         if let Some(hit) = self.edge_hit(edge.as_ref(), &primary_key).await? {
             return Ok(hit);
         }
-        let key = self.cfg.tiles_key().to_string();
         if id != DEFAULT_SOURCE_ID || !self.cfg.regions_on() {
             // Only a miss costs the origin anything, so only a miss is limited.
             if let Some(limited) = edge::check_rate_limit(&self.env, &self.req).await? {

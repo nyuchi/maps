@@ -55,10 +55,12 @@
     // the region builder (on Coolify) builds the region and the Worker serves
     // it once the manifest lists it. "off" or unset restores the old behaviour.
     "ONDEMAND_REGIONS": "on",
-    // Object key of the PMTiles archive inside the bucket.
+    // Object key of the PMTiles archive inside the bucket, and the edge cache
+    // key segment for its tiles. Both are the FALLBACK: once the weekly
+    // refresh has written tiles/current.json (src/current.ts), the pointer's
+    // key and version win and changing these has no effect. Keep this archive
+    // in the bucket; the refresh never deletes it.
     "TILES_KEY": "tiles/nyuchi-maps.pmtiles",
-    // Part of the edge cache key. Bump it (and deploy) whenever the archive
-    // object is replaced, so tiles cached from the old archive are retired.
     "TILES_VERSION": "2",
   },
 

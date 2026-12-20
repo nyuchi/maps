@@ -46,7 +46,7 @@ import { checkRateLimit, rateLimit } from "./ratelimit";
 import {
   DEFAULT_SOURCE_ID,
   SOURCES,
-  sourceKey,
+  resolveSource,
   type SourceDef,
 } from "./sources";
 import { buildStyle } from "./styles";
@@ -120,7 +120,7 @@ export function createApp(
 
   /** TileJSON 3.0.0 for one source, carrying its credits. */
   async function tileJson(c: Ctx, def: SourceDef): Promise<Response> {
-    const key = sourceKey(c.env, def);
+    const { key } = await resolveSource(c.env, def);
     const header = await openArchive(c.env, key).getHeader();
     const ext = tileExt(header);
     if (!ext) return jsonError(500, "unsupported_tile_type");
@@ -319,20 +319,23 @@ export function createApp(
     if (!req) return jsonError(400, "invalid_tile_coordinates");
 
     const edge = c.env.EDGE_CACHE === "off" ? null : caches.default;
+    // The live archive and its version: the pointer object's when there is
+    // one (src/current.ts), else TILES_KEY and TILES_VERSION.
+    const { key, version } = await resolveSource(c.env, def);
     // Key on origin + path + the archive version only: a query string must
-    // not bypass the cache, and bumping TILES_VERSION retires every cached
-    // tile of a replaced archive. Region tiles and fallback tiles add a
-    // segment (see docs/ondemand-regions.md), so each has its own entries.
+    // not bypass the cache, and switching the archive (a new pointer version,
+    // or a bumped TILES_VERSION) retires every cached tile of the old one.
+    // Region tiles and fallback tiles add a segment (see
+    // docs/ondemand-regions.md), so each has its own entries.
     const url = new URL(c.req.url);
     const keyFor = (suffix = ""): Request =>
       new Request(
-        `${url.origin}${url.pathname}?v=${encodeURIComponent(c.env.TILES_VERSION ?? "")}${suffix}`,
+        `${url.origin}${url.pathname}?v=${encodeURIComponent(version)}${suffix}`,
       );
     const primaryKey = keyFor();
     const hit = await fromEdge(c, edge, primaryKey);
     if (hit) return hit;
 
-    const key = sourceKey(c.env, def);
     if (def.id !== DEFAULT_SOURCE_ID || !regionsOn(c.env)) {
       // Only a miss costs the origin anything, so only a miss is limited.
       const limited = await checkRateLimit(c);
