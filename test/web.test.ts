@@ -41,6 +41,7 @@ function envWithAssets(overrides: Record<string, string> = {}) {
       "/assets/plain.css": "a{}",
       "/assets/site/plain.js": "export {}",
       "/robots.txt": "User-agent: *",
+      "/llms.txt": "# Nyuchi Maps",
       "/favicon.png": "png",
       "/favicon-dark.png": "png",
     }),
@@ -118,6 +119,7 @@ describe("the dashboard pages (stubbed assets)", () => {
       "/assets/plain.css",
       "/assets/site/plain.js",
       "/robots.txt",
+      "/llms.txt",
       "/favicon.png",
       "/favicon-dark.png",
     ]) {
@@ -408,6 +410,15 @@ describe("the built pages (real assets in workerd)", () => {
     expect(text).not.toMatch(/sitemap/i);
   });
 
+  it("serves llms.txt saying the API is open to any site, with no key", async () => {
+    const { res, text } = await get("/llms.txt");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toContain("text/plain");
+    expect(text).toContain("https://maps.nyuchi.com/v1/styles/light.json");
+    expect(text).toContain("Access-Control-Allow-Origin: *");
+    expect(text).toContain("1,800 requests a minute per IP address");
+  });
+
   it("serves the Nyuchi mark as the favicon, for light and dark", async () => {
     const { text } = await get("/");
     expect(text).toMatch(
@@ -444,9 +455,12 @@ describe("what the pages say", () => {
     expect(text).toContain("https://api.nyuchi.com/v1/maps");
     expect(text).toContain("Available when the Maps API is enabled");
     expect(text).toContain("planned, not live");
-    // The origin addresses are listed, and called what they are.
+    // The origin addresses are listed, and called what they are: open to
+    // any website, with the limit and what still needs approval.
     expect(text).toContain("https://maps.nyuchi.com/v1/tiles.json");
-    expect(text).toContain("not for you to build on");
+    expect(text).toContain("open to any website");
+    expect(text).toContain("1,800 requests a minute");
+    expect(text).not.toContain("not for you to build on");
     // The snippets that exist, and only those.
     for (const name of ["MapLibre GL JS", "Leaflet", "OpenLayers", "curl"]) {
       expect(text).toContain(name);

@@ -172,17 +172,23 @@ derived from it, PMTiles as storage only) is
 The host is `PUBLIC_BASE_URL` (`https://maps.nyuchi.com`, owner-confirmed).
 TileJSON and style URLs are built from it; if it is unset or invalid the
 Worker falls back to the request origin. The page's CSP allows only its own
-origin, so locally `PUBLIC_BASE_URL` must be the dev origin. The route is
-commented out in `wrangler.jsonc`, so nothing is served until the owner
-provisions the DNS record and enables it; the map page then goes live at `/`
-with the same deploy.
+origin, so locally `PUBLIC_BASE_URL` must be the dev origin. The
+`maps.nyuchi.com` custom-domain route is enabled in `wrangler.jsonc` (since
+commit `5ef713a`, 28 November 2026), so every deploy of `main` serves the map
+page at `/` and the API under `/v1`.
 
 ## Origin authentication
 
 `maps.nyuchi.com` is the tile origin behind `api.nyuchi.com` and the Nyuchi
 Servers API, and it also serves the public map page. Once every consumer has
-moved to the API, `/v1/*` must answer only the Servers API. That is
-`ORIGIN_AUTH` (code: `src/originauth.ts`), **off by default**:
+moved to the API, `/v1/*` could answer only the Servers API. That is
+`ORIGIN_AUTH` (code: `src/originauth.ts`), **off by default**.
+
+Production runs `log` (`wrangler.jsonc`), so nothing is rejected. Since PR #42
+the API is open to any website from the browser, and that is how it is
+described to developers (`/llms.txt`, the dashboard, the OpenAPI text).
+Switching to `enforce` would answer `401` to every one of those sites, so it is
+the owner's decision and needs the public copy changed in the same PR:
 
 | `ORIGIN_AUTH`   | Behaviour                                                                                                                                                                                                                                                                                         |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -191,7 +197,7 @@ moved to the API, `/v1/*` must answer only the Servers API. That is
 | `enforce`       | A `/v1` request without a valid credential is a `401` RFC 9457 problem (`application/problem+json`, `no-store`) that does not say which part was wrong. With no keys configured every `/v1` request is refused (fail closed). Any other value of the variable is treated as `enforce` and logged. |
 
 Rollback is the variable. `/health`, `/`, `/assets/*`, `/favicon.svg`,
-`/robots.txt` and `/openapi.json` are outside `/v1` and always public; CORS
+`/robots.txt`, `/llms.txt` and `/openapi.json` are outside `/v1` and always public; CORS
 preflight (`OPTIONS`) is answered before the check and returns no data.
 
 **Order.** The check is middleware on `/v1/*` registered right after CORS, so

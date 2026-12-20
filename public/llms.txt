@@ -1,0 +1,43 @@
+# Nyuchi Maps
+
+> Vector base map for Africa (with Madagascar and the nearby islands) and South East Asia, built from OpenStreetMap data. Any website or app can use it straight from the browser: no key, no sign-up and no list to join.
+
+Base URL: https://maps.nyuchi.com/v1
+
+## Start here
+
+- MapLibre GL JS: set the map's style to https://maps.nyuchi.com/v1/styles/light.json (or dark.json). Add ?lang=sn (or another language code) to pick the label language.
+- TileJSON 3.0.0, with the credits: https://maps.nyuchi.com/v1/tiles.json
+- OpenAPI 3.1 contract: https://maps.nyuchi.com/openapi.json
+- Developer dashboard, snippets and live map: https://maps.nyuchi.com/
+
+## Endpoints (all GET, read-only)
+
+- /v1/tiles.json: TileJSON for the archive
+- /v1/tiles/{z}/{x}/{y}.mvt: one vector tile, gzip
+- /v1/styles/light.json, /v1/styles/dark.json: MapLibre styles
+- /v1/fonts/{stack}/{range}.pbf: glyphs
+- /v1/sprites/{name}.json, /v1/sprites/{name}.png (and @2x): icons
+- /health: liveness
+
+## Access
+
+- CORS is open: every /v1 response carries Access-Control-Allow-Origin: * (no credentials), so any site may call it from the browser.
+- No API key is needed and there is no charge today.
+- Rate limit: 1,800 requests a minute per IP address. Tiles served from the edge cache do not count. Over the limit you get 429 with Retry-After: 60.
+- A tile inside the zoom range that the archive does not hold is 204 (empty). Bad coordinates are 400.
+
+## Credits are required
+
+The tiles are a Produced Work under the Open Database Licence (ODbL). Show the credit on every map. Take its text from the TileJSON attribution field and never retype it. MapLibre, the Leaflet adapter and OpenLayers show it for you when they read the style or the TileJSON.
+
+## What still needs approval
+
+- Framing the embed page (https://maps.nyuchi.com/embed/) on your own site: only listed sites may frame it. You can draw the same map yourself with MapLibre and the open style instead.
+- Building new areas on demand: only listed sites trigger a build when a tile outside the stored coverage is requested. Others get an empty tile there.
+
+To ask for either, open an issue at https://github.com/nyuchi/maps/issues.
+
+## Planned
+
+Developer keys and usage counting through the Nyuchi API at api.nyuchi.com. When keys arrive, this file and the dashboard will say what changes.

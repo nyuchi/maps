@@ -12,8 +12,8 @@ the Worker answers tile requests with HTTP range reads against it. There is no
 tile server to run.
 
 Host: `maps.nyuchi.com` (owner-confirmed). It is configuration, not code:
-`PUBLIC_BASE_URL` in `wrangler.jsonc`. The route is commented out until the
-owner provisions the DNS record, so nothing is served until then.
+`PUBLIC_BASE_URL` in `wrangler.jsonc`. The `maps.nyuchi.com` custom-domain route
+is enabled there, so every deploy of `main` serves it.
 
 ## The map
 
@@ -30,8 +30,9 @@ MapLibre GL JS (pinned, BSD-3-Clause) is vendored and served by the Worker
 itself, so a visitor's browser contacts no other host. The page ships with a
 strict Content-Security-Policy (`self` only, a worker, `data:` icons).
 
-To use the same map in your own app, point MapLibre at the style (any website may read it: CORS is open, so
-there is no list to join first):
+To use the same map in your own app, point MapLibre at the style. Any website may
+read it from the browser: CORS is open, there is no key, and there is no list to
+join first.
 
 ```js
 new maplibregl.Map({
@@ -39,6 +40,20 @@ new maplibregl.Map({
   style: "https://maps.nyuchi.com/v1/styles/light.json", // or dark.json
 });
 ```
+
+What a caller should know:
+
+- **Limit:** 1,800 requests a minute per IP address on `/v1`. Tiles served from
+  the edge cache do not count. Over the limit the answer is `429` with
+  `Retry-After: 60`.
+- **Credits:** show the credit from the TileJSON on every map; it is an ODbL
+  condition. MapLibre shows it for you when it reads the style.
+- **What still needs your site added:** framing `/embed/` on your own pages, and
+  building new areas on demand (a site not on the list gets an empty tile outside
+  the stored coverage). Both are governed by `ALLOWED_ORIGINS`. To ask, open an
+  issue in this repository.
+- **For AI agents:** [`/llms.txt`](https://maps.nyuchi.com/llms.txt) says the same
+  in a few lines.
 
 `/` is the developer dashboard, built with Astro from [`site/`](site/) on the
 Mzizi Dashboard Standard (`@bundu/ui`); `public/` is generated from it (see
@@ -55,6 +70,7 @@ These are the routes the first slice serves today. The contract that will replac
 | Route                                                                         | What it serves                                                               |
 | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | `GET /`, `/explorer/`, `/endpoints/`, `/embed-builder/`, `/docs/`, `/status/` | The dashboard pages (HTML), with `/assets/*`, `/favicon*.png`, `/robots.txt` |
+| `GET /llms.txt`                                                               | How to use the API, in plain text for AI agents and people                   |
 | `GET /embed/`                                                                 | The embeddable map, framed only by `ALLOWED_ORIGINS` and this site           |
 | `GET /health`                                                                 | Liveness, answered at the edge                                               |
 | `GET /openapi.json`                                                           | The OpenAPI 3.1 contract ([`openapi/`](openapi/))                            |
@@ -106,13 +122,14 @@ this first slice; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | ----------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `MAPS_BUCKET`     | binding | The R2 bucket `nyuchi-maps` (tiles, fonts and sprites)                                                                                          |
 | `ASSETS`          | binding | Static assets (`public/`: the map page, MapLibre, bundles)                                                                                      |
-| `RATE_LIMITER`    | binding | Workers rate limiting, 600 requests a minute per client IP                                                                                      |
+| `RATE_LIMITER`    | binding | Workers rate limiting, 1800 requests a minute per client IP                                                                                     |
 | `PUBLIC_BASE_URL` | var     | Public origin for URLs in TileJSON and styles; `https://maps.nyuchi.com`                                                                        |
 | `ALLOWED_ORIGINS` | var     | Comma-separated origins that may frame `/embed/` and record region demand (not CORS, which is open); `https://*.example.com` matches subdomains |
 | `TILES_VERSION`   | var     | Part of the edge cache key; bump and deploy when the archive is replaced                                                                        |
 | `TILES_KEY`       | var     | Object key of the archive, `tiles/nyuchi-maps.pmtiles`                                                                                          |
 
-Origin authentication for `/v1` (off by default; see
+Origin authentication for `/v1` (off by default and `log` in production, so it
+never rejects a request; see
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#origin-authentication)):
 
 | Name                         | Kind   | What it is                                                                                             |
@@ -121,7 +138,8 @@ Origin authentication for `/v1` (off by default; see
 | `ORIGIN_AUTH_KEYS`           | secret | Verification keys, `kid:secret,kid:secret`; set with `wrangler secret put`, never in the file          |
 | `ORIGIN_AUTH_WINDOW_SECONDS` | var    | Optional. Credential lifetime and allowed clock skew, 5 to 300, default 60                             |
 
-On-demand regions (off unless `ONDEMAND_REGIONS` is `on`; see
+On-demand regions (off unless `ONDEMAND_REGIONS` is `on`, which it is in
+production; see
 [docs/ondemand-regions.md](docs/ondemand-regions.md)):
 
 | Name                                                                                                                                               | Kind    | What it is                                                                     |
@@ -135,8 +153,8 @@ On-demand regions (off unless `ONDEMAND_REGIONS` is `on`; see
 
 The secrets are `ORIGIN_AUTH_KEYS` (only once `ORIGIN_AUTH` is `log` or
 `enforce`) and `BUILDER_TOKEN` (only once regions are enabled).
-`workers_dev` and preview URLs are off, no route is
-enabled and observability is on. `ALLOWED_ORIGINS` in `wrangler.jsonc` is the
+`workers_dev` and preview URLs are off, the `maps.nyuchi.com`
+custom-domain route is on and observability is on. `ALLOWED_ORIGINS` in `wrangler.jsonc` is the
 production list for framing and region demand only; for `wrangler dev` copy `.dev.vars.example` to `.dev.vars`
 to add `http://localhost:3000`. Nothing in this repo creates a bucket, a DNS record or a deployment.
 

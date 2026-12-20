@@ -13,7 +13,7 @@ pub const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; 
 pub const CACHE_HTML: &str = "public, max-age=60, must-revalidate";
 /// Content-addressed (hash or version in the path): never changes.
 pub const CACHE_IMMUTABLE: &str = "public, max-age=31536000, immutable";
-/// favicons, robots.txt: stable names, slow to change.
+/// favicons, robots.txt, llms.txt: stable names, slow to change.
 pub const CACHE_STATIC: &str = "public, max-age=86400";
 
 /// The dashboard pages, each a directory index built by `site/`.

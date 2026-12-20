@@ -35,8 +35,8 @@ const missing = [
       <p>Tiles, styles, glyphs and sprites are served at {MAPS_API_BASE} with a Nyuchi key. This site is the origin behind it.</p>
     </Alert>
   ) : (
-    <Alert variant="info" title="The public Maps API is not enabled yet">
-      <p>This site is the tile origin and the dashboard. Public access, keys and usage counting are the Nyuchi API's job, at api.nyuchi.com, and it does not serve Maps yet. The endpoints on this site's Endpoints page are marked until it does.</p>
+    <Alert variant="info" title="Open to any website today">
+      <p>Any website can use the map through this site's /v1 addresses, with no key and no sign-up. Keys and usage counting will come from the Nyuchi API at api.nyuchi.com, which does not serve Maps yet, so the Endpoints page marks those addresses as planned.</p>
     </Alert>
   )}
 
@@ -96,7 +96,7 @@ const missing = [
           <div><dt class="text-caption text-muted-foreground">Scheme</dt><dd data-fact="scheme">Loading…</dd></div>
           <div><dt class="text-caption text-muted-foreground">Bounds, west and south to east and north</dt><dd data-fact="bounds" class="font-mono text-caption">Loading…</dd></div>
           <div><dt class="text-caption text-muted-foreground">Centre</dt><dd data-fact="centre">Loading…</dd></div>
-          <div><dt class="text-caption text-muted-foreground">Tile template on this origin (not the public API)</dt><dd data-fact="template" class="font-mono text-caption break-all">Loading…</dd></div>
+          <div><dt class="text-caption text-muted-foreground">Tile template, open to any website</dt><dd data-fact="template" class="font-mono text-caption break-all">Loading…</dd></div>
           <div><dt class="text-caption text-muted-foreground">Credits the TileJSON carries</dt><dd><ul role="list" data-fact="credits" class="grid gap-[14px]"><li>Loading…</li></ul></dd></div>
         </dl>
       </Card>

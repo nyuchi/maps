@@ -306,7 +306,7 @@ impl App {
                     )?);
                 }
                 "/embed" => return self.redirect("/embed/"),
-                "/favicon.png" | "/favicon-dark.png" | "/robots.txt" => {
+                "/favicon.png" | "/favicon-dark.png" | "/robots.txt" | "/llms.txt" => {
                     return web::serve(&self.env, &self.cfg, &self.req, path, Kind::File).await;
                 }
                 "/embed/" => {

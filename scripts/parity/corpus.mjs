@@ -25,6 +25,7 @@ export function corpus({ sign, builderToken, authMode, prod = false }) {
     "/favicon.png",
     "/favicon-dark.png",
     "/robots.txt",
+    "/llms.txt",
   ])
     get(p);
   for (const p of [
