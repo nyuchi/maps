@@ -8,6 +8,7 @@ import {
   type RangeResponse,
   type Source,
 } from "pmtiles";
+import { guardedR2 } from "./breaker";
 import type { Env } from "./types";
 
 export const DEFAULT_TILES_KEY = "tiles/nyuchi-maps.pmtiles";
@@ -22,10 +23,13 @@ export class ArchiveMissingError extends Error {
 /** The archive uses a tile compression the edge cannot pass through. */
 export class UnsupportedCompressionError extends Error {}
 
-/** PMTiles Source over an R2 binding: every read is an R2 range read. */
+/**
+ * PMTiles Source over an R2 binding: every read is an R2 range read, through
+ * the R2 circuit breaker and timeout (src/breaker.ts).
+ */
 class R2Source implements Source {
   constructor(
-    private readonly bucket: R2Bucket,
+    private readonly env: Env,
     private readonly key: string,
   ) {}
 
@@ -39,15 +43,21 @@ class R2Source implements Source {
     _signal?: AbortSignal,
     etag?: string,
   ): Promise<RangeResponse> {
-    const object = await this.bucket.get(this.key, {
-      range: { offset, length },
-      onlyIf: etag ? { etagMatches: etag } : undefined,
+    const bucket = this.env.MAPS_BUCKET;
+    const result = await guardedR2(this.env, async () => {
+      const object = await bucket.get(this.key, {
+        range: { offset, length },
+        onlyIf: etag ? { etagMatches: etag } : undefined,
+      });
+      if (!object) return null;
+      // R2 answers a failed precondition with metadata and no body: the
+      // archive was replaced between two reads.
+      if (!("body" in object) || !object.body) return "mismatch" as const;
+      return { data: await object.arrayBuffer(), etag: object.etag };
     });
-    if (!object) throw new ArchiveMissingError(this.key);
-    // R2 answers a failed precondition with metadata and no body: the
-    // archive was replaced between two reads.
-    if (!("body" in object) || !object.body) throw new EtagMismatch();
-    return { data: await object.arrayBuffer(), etag: object.etag };
+    if (result === null) throw new ArchiveMissingError(this.key);
+    if (result === "mismatch") throw new EtagMismatch();
+    return result;
   }
 }
 
@@ -79,7 +89,7 @@ function cacheFor(env: Env): ResolvedValueCache {
 }
 
 export function openArchive(env: Env, key: string): PMTiles {
-  const source = new R2Source(env.MAPS_BUCKET, key);
+  const source = new R2Source(env, key);
   // The cache decompresses directories itself; this decompress only touches
   // tile bytes, which the client can inflate.
   return new PMTiles(source, cacheFor(env), passThrough);
@@ -91,7 +101,7 @@ export function openArchive(env: Env, key: string): PMTiles {
  */
 export function openArchiveUncached(env: Env, key: string): PMTiles {
   return new PMTiles(
-    new R2Source(env.MAPS_BUCKET, key),
+    new R2Source(env, key),
     new ResolvedValueCache(8),
     passThrough,
   );
@@ -150,7 +160,7 @@ export async function vectorLayers(
   const cacheKey = `${key}|${header.etag ?? ""}`;
   let meta = perBucket.get(cacheKey);
   if (meta === undefined) {
-    const source = new R2Source(env.MAPS_BUCKET, key);
+    const source = new R2Source(env, key);
     const { data } = await source.getBytes(
       header.jsonMetadataOffset,
       header.jsonMetadataLength,

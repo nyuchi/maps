@@ -11,8 +11,8 @@ import type { AppEnv } from "./types";
  *   local dev and tests only) has nothing to key on, so it is not limited
  *   rather than sharing one global "unknown" bucket that could throttle
  *   everyone at once.
- * - Tile requests are limited only when they miss the edge cache (see
- *   tilesAreLimitedOnMiss below): cache hits cost the origin nothing, and
+ * - Tile, glyph and sprite requests are limited only when they miss the
+ *   edge cache (see limitedOnMiss below): cache hits cost the origin nothing, and
  *   many users behind one carrier-grade NAT address must not exhaust the
  *   limit just by loading cached tiles.
  */
@@ -32,15 +32,20 @@ export async function checkRateLimit(
   return null;
 }
 
-/** Tile routes do their own check, after the edge cache lookup. */
-const TILE_PATH = /^\/v1\/(sources\/[^/]+\/)?tiles\/[^/]+\/[^/]+\/[^/]+$/;
+/**
+ * Tiles, glyphs and sprites do their own check, after the edge cache lookup:
+ * only a miss reaches R2. One map load asks for several glyph ranges and a
+ * sprite; counting cache hits would spend a visitor's limit on free answers.
+ */
+const LIMITED_ON_MISS =
+  /^\/v1\/((sources\/[^/]+\/)?tiles\/[^/]+\/[^/]+\/[^/]+|fonts\/[^/]+\/[^/]+|sprites\/[^/]+)$/;
 
-export const tilesAreLimitedOnMiss = (path: string): boolean =>
-  TILE_PATH.test(path);
+export const limitedOnMiss = (path: string): boolean =>
+  LIMITED_ON_MISS.test(path);
 
-/** Limit every /v1 route except tiles, which limit themselves on a miss. */
+/** Limit every /v1 route except those that limit themselves on a miss. */
 export const rateLimit: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (!tilesAreLimitedOnMiss(c.req.path)) {
+  if (!limitedOnMiss(c.req.path)) {
     const limited = await checkRateLimit(c);
     if (limited) return limited;
   }

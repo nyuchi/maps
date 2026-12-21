@@ -1,4 +1,5 @@
 import { allowedOrigins } from "../allowlist";
+import { breaker } from "../breaker";
 import { isOriginAllowed } from "../cors";
 import type { Env } from "../types";
 import { capsFrom, ledgerName, logEvent } from "./config";
@@ -59,6 +60,14 @@ export async function reportDemand(
   if (until !== undefined && until > now) return "skipped";
   if (recent.size >= RECENT_MAX) recent.clear();
   recent.set(memo, now + RECENT_TTL_MS);
+  // While the ledger keeps failing, stop calling it: demand is best effort
+  // and must never queue work behind a sick Durable Object.
+  const ledger = breaker(env, "ledger");
+  if (!ledger.allow()) {
+    recent.delete(memo);
+    logEvent("maps.demand", { outcome: "breaker_open", cell: input.cell });
+    return "skipped";
+  }
   try {
     const outcome = await ledgerStub(env).record(
       {
@@ -68,9 +77,11 @@ export async function reportDemand(
       },
       capsFrom(env),
     );
+    ledger.success();
     logEvent("maps.demand", { outcome, cell: input.cell });
     return outcome;
   } catch (err) {
+    ledger.failure();
     recent.delete(memo);
     logEvent("maps.demand", {
       outcome: "error",
