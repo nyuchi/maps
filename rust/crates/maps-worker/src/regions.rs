@@ -5,6 +5,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use maps_core::allowlist;
 use maps_core::cors::{is_origin_allowed, parse_allowed_origins};
 use maps_core::manifest::{Loaded, Manifest, parse_manifest};
 use maps_core::pmtiles::{Archive, Caches, Compression, TileType};
@@ -108,23 +109,49 @@ async fn read_manifest(env: &Env, cfg: &Config) -> Result<Option<Manifest>, Stri
     })
 }
 
-/// Demand needs a browser of ours: an allow-listed `Origin`, or a same-origin
-/// fetch (`Sec-Fetch-Site`). One layer next to the caps in the ledger.
-#[must_use]
-pub fn may_create_demand(cfg: &Config, req: &Request) -> bool {
+thread_local! {
+    /// The KV allow-list and when this isolate stops trusting it (ms).
+    static ALLOWLIST: RefCell<Option<(Vec<String>, f64)>> = const { RefCell::new(None) };
+}
+
+/// The origins that may record region demand: the `ALLOWLIST` KV list, held
+/// for `allowlist::TTL_MS`, or `ALLOWED_ORIGINS` when KV has nothing usable
+/// (not cached). Never fails.
+async fn allowed_origins(env: &Env, cfg: &Config) -> Vec<String> {
+    let now = js_sys::Date::now();
+    if let Some(list) = ALLOWLIST.with(|c| {
+        c.borrow()
+            .as_ref()
+            .filter(|(_, until)| *until > now)
+            .map(|(l, _)| l.clone())
+    }) {
+        return list;
+    }
+    if let Ok(kv) = env.kv("ALLOWLIST")
+        && let Ok(text) = kv.get(allowlist::KEY).cache_ttl(300).text().await
+        && let Some(list) = allowlist::parse(text.as_deref())
+    {
+        ALLOWLIST.with(|c| *c.borrow_mut() = Some((list.clone(), now + allowlist::TTL_MS)));
+        return list;
+    }
+    parse_allowed_origins(cfg.allowed_origins.as_deref())
+}
+
+/// Demand needs a browser of ours: an `Origin` on the allow-list (KV, falling
+/// back to `ALLOWED_ORIGINS`), or a same-origin fetch (`Sec-Fetch-Site`). One
+/// layer next to the caps in the ledger.
+pub async fn may_create_demand(env: &Env, cfg: &Config, req: &Request) -> bool {
     if cfg.demand_require_origin.as_deref() == Some("0") {
         return true;
     }
     let headers = req.headers();
-    if let Ok(Some(origin)) = headers.get("Origin")
-        && is_origin_allowed(
-            &origin,
-            &parse_allowed_origins(cfg.allowed_origins.as_deref()),
-        )
-    {
+    if headers.get("Sec-Fetch-Site").ok().flatten().as_deref() == Some("same-origin") {
         return true;
     }
-    headers.get("Sec-Fetch-Site").ok().flatten().as_deref() == Some("same-origin")
+    match headers.get("Origin") {
+        Ok(Some(origin)) => is_origin_allowed(&origin, &allowed_origins(env, cfg).await),
+        _ => false,
+    }
 }
 
 fn client_id(ip: Option<&str>, day: &str) -> String {

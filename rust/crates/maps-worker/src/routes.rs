@@ -632,7 +632,7 @@ impl App {
         edge: Option<&wasm_bindgen::JsValue>,
         fallback_key: &str,
     ) -> R<Response> {
-        if regions::may_create_demand(&self.cfg, &self.req) {
+        if regions::may_create_demand(&self.env, &self.cfg, &self.req).await {
             let (env, cfg) = (self.env.clone(), self.cfg.clone());
             let ip = self.header("CF-Connecting-IP");
             let (cell_s, tile) = (

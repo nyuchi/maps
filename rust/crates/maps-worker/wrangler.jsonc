@@ -29,7 +29,7 @@
 
   "vars": {
     "PUBLIC_BASE_URL": "https://maps.nyuchi.com",
-    "ALLOWED_ORIGINS": "https://weather.mukoko.com,https://weatherstations.nyuchi.com,https://kweli.mukoko.com,https://travel-info.co.zw,https://www.travel-info.co.zw",
+    "ALLOWED_ORIGINS": "https://weather.mukoko.com,https://weatherstations.nyuchi.com,https://kweli.mukoko.com,https://travel-info.co.zw,https://www.travel-info.co.zw,https://iconic-expeditions.com,https://www.iconic-expeditions.com",
     "ORIGIN_AUTH": "log",
     "ONDEMAND_REGIONS": "on",
     "TILES_KEY": "tiles/nyuchi-maps.pmtiles",
@@ -65,6 +65,12 @@
     ],
   },
   "services": [{ "binding": "LEGACY", "service": "nyuchi-maps" }],
+
+  // The region-demand allow-list (src/allowlist.ts in the TypeScript Worker,
+  // maps-core allowlist.rs here). Same namespace as nyuchi-maps.
+  "kv_namespaces": [
+    { "binding": "ALLOWLIST", "id": "5b055e6e2f564c7d9667fd49f39bc07f" },
+  ],
 
   "observability": { "enabled": true },
 }
