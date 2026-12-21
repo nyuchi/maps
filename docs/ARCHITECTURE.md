@@ -19,13 +19,13 @@ MapLibre ──GET──► CORS (open: Access-Control-Allow-Origin: *)
    and a preflight is `204`. The answer does not depend on the `Origin`, so
    there is no `Vary: Origin` and one cached copy serves every site. The
    builder's `/internal` routes get no CORS headers. `ALLOWED_ORIGINS` (an
-   exact or `https://*.host` list) is no longer CORS: it gates who may frame
-   `/embed/` and who may record region demand, and nothing else.
+   exact or `https://*.host` list) is no longer CORS and no longer gates the
+   embed: it decides who may record region demand, and nothing else.
 2. **Rate limit** (`src/ratelimit.ts`), keyed by `CF-Connecting-IP`, 1800 a
-   minute. It fails open so a limiter fault cannot take the map down. Non-tile
-   `/v1` routes are limited up front; tile requests only on an edge-cache miss,
-   so cache hits (and many users behind one carrier-grade NAT address) do not
-   spend the budget. A request with no `CF-Connecting-IP` (never behind
+   minute. It fails open so a limiter fault cannot take the map down. TileJSON
+   and styles are limited up front; tiles, glyphs and sprites only on an
+   edge-cache miss, so cache hits (and many users behind one carrier-grade NAT
+   address) do not spend the budget. A request with no `CF-Connecting-IP` (never behind
    Cloudflare) is not limited, rather than sharing one bucket. The namespace id
    is 7402; 1001 is the Mukoko API's IP limiter and ids are unique per account.
 3. **Validation** (`src/validate.ts`): every path piece is matched against a
@@ -62,7 +62,37 @@ Status codes: a tile absent from the archive but inside its zoom range is `204`
 (cached for an hour); outside the zoom range, or a wrong extension, `404`
 (cached for minutes; error responses keep a Cache-Control the handler set and
 default to `no-store`); bad coordinates `400`; archive missing from the bucket
-`503 archive_unavailable` (`no-store`).
+`503 archive_unavailable` (`no-store`); storage slow or failing
+`503 archive_unavailable` with `Retry-After` (see Resilience below).
+
+## Resilience
+
+The Worker waits on two things it does not own: R2 and the demand ledger
+Durable Object. Both sit behind a per-isolate circuit breaker
+(`src/breaker.ts`).
+
+- **R2** (`guardedR2`): every R2 call (archive range reads, glyphs, sprites,
+  the regions manifest) has a timeout, `R2_TIMEOUT_MS` (5000). A thrown error
+  or a timeout counts as a failure; an absent object does not.
+  `BREAKER_FAILURES` (5) failures inside `BREAKER_WINDOW_SECONDS` (30) open the
+  breaker for `BREAKER_OPEN_SECONDS` (15): calls fail at once, then one trial
+  call decides whether it closes. A failure answers
+  `503 archive_unavailable` with `Retry-After` (the seconds left open, or 5),
+  so map clients back off instead of retrying into the outage. The edge cache
+  is checked before R2, so every tile, glyph and sprite already cached keeps
+  being served during an outage; the manifest keeps its last good copy.
+- **Ledger** (`reportDemand`): demand recording is best effort. While the
+  `ledger` breaker is open it is skipped (`maps.demand` outcome
+  `breaker_open`), and tiles are answered as before.
+- **Alerting**: each breaker change is one log line,
+  `{"event":"maps.breaker","breaker":"r2"|"ledger","state":"open"|"closed"}`.
+  Alert on `state = open` in Workers Observability.
+- **Glyphs and sprites** are stored in the edge cache (key: origin + path)
+  like tiles, so a repeat request reads nothing from R2 and spends no rate
+  limit.
+
+The builder needs no breaker here: it pulls work from `/internal`, so a builder
+that is down or slow only leaves cells queued (the ledger caps the queue).
 
 ## On-demand regions
 
@@ -96,11 +126,12 @@ untouched and the Worker stays small (MapLibre is an asset, not Worker code).
 `nosniff`, no referrer, `geolocation=(self)`; `public, max-age=60` for HTML and
 a year `immutable` for content-hashed or version-named files.
 
-`/embed/` is the one page other sites may frame. Its CSP is the dashboard's
-with `frame-ancestors 'self'` plus the valid host entries of `ALLOWED_ORIGINS`;
-nothing in the request (query, headers, referrer) can add to it, so a hostile
-URL cannot widen it. There is no key handling: per-key origin lists arrive with
-the Maps API, and this allow-list goes away with `ALLOWED_ORIGINS`. The credits
+`/embed/` is the one page other sites may frame, and any site may: its CSP is
+the dashboard's without `frame-src` and with `frame-ancestors *`. The page is a
+read-only map with no forms, sign-in or credentials, so there is nothing to
+click-jack, and the tiles it loads are the same open `/v1` routes under the
+same per-IP rate limit. The policy is a constant: nothing in the request
+(query, headers, referrer) changes it. The credits
 are MapLibre's attribution control reading the TileJSON; no parameter hides it.
 
 `site/` is an Astro 7 project with its own `package.json` and lockfile (the

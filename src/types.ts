@@ -9,8 +9,10 @@ export interface Env {
   RATE_LIMITER?: RateLimit;
   /** Public origin for URLs in TileJSON and styles (no trailing slash). */
   PUBLIC_BASE_URL?: string;
-  /** Comma-separated first-party origins allowed by CORS. */
+  /** Comma-separated origins that may record region demand: the fallback for ALLOWLIST. */
   ALLOWED_ORIGINS?: string;
+  /** KV namespace nyuchi-maps-allowlist: key "origins" holds the allow-list (src/allowlist.ts). */
+  ALLOWLIST?: KVNamespace;
   /** Origin auth mode: "off" (default), "log" or "enforce". */
   ORIGIN_AUTH?: string;
   /** Secret: verification keys as "kid:secret,kid:secret" (see originauth). */
@@ -50,6 +52,14 @@ export interface Env {
   UPSTREAM_TILES_PER_DAY?: string;
   /** Analytics Engine dataset for per-app usage counts (src/usage.ts). */
   USAGE?: AnalyticsEngineDataset;
+  /** Milliseconds one R2 call may take before it counts as failed. Default 5000. */
+  R2_TIMEOUT_MS?: string;
+  /** Failures inside the window that open a circuit breaker. Default 5. */
+  BREAKER_FAILURES?: string;
+  /** Window for counting breaker failures, in seconds. Default 30. */
+  BREAKER_WINDOW_SECONDS?: string;
+  /** Seconds an open breaker fails calls at once before a trial. Default 15. */
+  BREAKER_OPEN_SECONDS?: string;
   /** Set to "off" to skip the Cache API (tests). */
   EDGE_CACHE?: string;
 }

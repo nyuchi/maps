@@ -1,5 +1,4 @@
 import type { Context, Hono } from "hono";
-import { parseAllowedOrigins } from "./cors";
 import { jsonError } from "./http";
 import type { AppEnv } from "./types";
 
@@ -30,46 +29,27 @@ export const CSP = [
 ].join("; ");
 
 /**
- * Content-Security-Policy for /embed/, the page other sites may frame. It is
- * the dashboard's policy without frame-src (the page frames nothing), and its
- * `frame-ancestors` is the ONE gate for who may embed it:
- *
- *   'self'                  the Embed builder's preview, always
- *   each ALLOWED_ORIGINS    the first-party sites configured to frame it
- *
- * Nothing in the request can add to this list: not the query string, not a
- * header, not the Referer. A per-key list of allowed sites arrives with the
- * Maps API (docs/console-design.md, section 6); until then this is a
- * configured allow-list and nothing more.
+ * Content-Security-Policy for /embed/, the page other sites frame. It is the
+ * dashboard's policy without frame-src (the page frames nothing), and any site
+ * may frame it: `frame-ancestors *`. The page is a read-only map with no
+ * forms, no sign-in and no credentials, so there is nothing to click-jack; the
+ * tiles it loads are the same open /v1 routes any site can already fetch
+ * (CORS is open), under the same per-IP rate limit. Who may record region
+ * demand is a separate, still-gated decision (src/regions/demand.ts).
  */
-export function embedCsp(allowedOrigins: string | undefined): string {
-  const ancestors = ["'self'", ...frameSources(allowedOrigins)];
-  return [
-    "default-src 'none'",
-    "script-src 'self'",
-    "style-src 'self'",
-    "img-src 'self' data: blob:",
-    "font-src 'self'",
-    "connect-src 'self'",
-    "worker-src 'self' blob:",
-    "manifest-src 'none'",
-    "base-uri 'none'",
-    "form-action 'none'",
-    `frame-ancestors ${ancestors.join(" ")}`,
-  ].join("; ");
-}
-
-/**
- * ALLOWED_ORIGINS entries that are valid CSP host-sources: a scheme, a host
- * (optionally one leading "*." label) and an optional port. Anything else (a
- * path, a space, a semicolon) is dropped, so a bad entry cannot add a
- * directive or widen the policy.
- */
-export function frameSources(value: string | undefined): string[] {
-  const source =
-    /^https?:\/\/(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::\d{1,5})?$/;
-  return [...new Set(parseAllowedOrigins(value).filter((o) => source.test(o)))];
-}
+export const EMBED_CSP = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self' data: blob:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "worker-src 'self' blob:",
+  "manifest-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors *",
+].join("; ");
 
 /** The HTML names hashed assets, so a short life is enough and safe. */
 export const CACHE_HTML = "public, max-age=60, must-revalidate";
@@ -130,14 +110,13 @@ export function sitePage(c: Ctx): Promise<Response> {
 }
 
 /**
- * GET /embed/ : the embeddable map. Other sites may frame it only if their
- * origin is in the policy built by embedCsp(); CORP is relaxed because a
- * document that may be framed has to be loadable across origins, and
- * frame-ancestors is what decides who may do that.
+ * GET /embed/ : the embeddable map, which any site may frame (EMBED_CSP).
+ * CORP is relaxed because a document that is framed across origins has to be
+ * loadable across origins.
  */
 export function embedPage(c: Ctx): Promise<Response> {
   return fromAssets(c, CACHE_HTML, {
-    "Content-Security-Policy": embedCsp(c.env.ALLOWED_ORIGINS),
+    "Content-Security-Policy": EMBED_CSP,
     "Referrer-Policy": "no-referrer",
     "Permissions-Policy":
       "geolocation=(), camera=(), microphone=(), payment=(), usb=()",

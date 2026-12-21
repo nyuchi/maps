@@ -1,3 +1,4 @@
+import { guardedR2 } from "./breaker";
 import { logEvent } from "./regions/config";
 import type { Env } from "./types";
 
@@ -106,13 +107,17 @@ export async function currentArchive(
     return have.pointer ?? fromVars(env, defaultKey);
   }
   try {
-    const object = await env.MAPS_BUCKET.get(pointerKey(env));
-    if (!object) {
+    // Through the R2 breaker and timeout (src/breaker.ts): while it is open
+    // this throws at once and the last good pointer is kept (below).
+    const buf = await guardedR2(env, async () => {
+      const object = await env.MAPS_BUCKET.get(pointerKey(env));
+      return object ? (object as R2ObjectBody).arrayBuffer() : null;
+    });
+    if (!buf) {
       // No pointer is the normal state before the first refresh: not logged.
       held.set(env.MAPS_BUCKET, { at: now, pointer: null });
       return fromVars(env, defaultKey);
     }
-    const buf = await (object as R2ObjectBody).arrayBuffer();
     const parsed =
       buf.byteLength <= POINTER_MAX_BYTES
         ? parsePointer(new TextDecoder().decode(buf))

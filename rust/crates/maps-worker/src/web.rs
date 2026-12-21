@@ -4,7 +4,6 @@ use maps_core::web as policy;
 use web_sys::{Headers, Response};
 use worker::{Env, Request};
 
-use crate::config::Config;
 use crate::fault::R;
 use crate::js::{self, Body};
 
@@ -17,7 +16,7 @@ pub enum Kind {
 }
 
 /// Serve a file from the `ASSETS` binding with the dashboard's headers.
-pub async fn serve(env: &Env, cfg: &Config, req: &Request, path: &str, kind: Kind) -> R<Response> {
+pub async fn serve(env: &Env, req: &Request, path: &str, kind: Kind) -> R<Response> {
     let assets = env.assets("ASSETS")?;
     let res: Response = assets.fetch_request(req.clone()?).await?.into();
     if res.status() != 200 && res.status() != 304 {
@@ -45,10 +44,7 @@ pub async fn serve(env: &Env, cfg: &Config, req: &Request, path: &str, kind: Kin
         Kind::Embed => (
             policy::CACHE_HTML,
             vec![
-                (
-                    "Content-Security-Policy",
-                    policy::embed_csp(cfg.allowed_origins.as_deref()),
-                ),
+                ("Content-Security-Policy", policy::EMBED_CSP.into()),
                 ("Referrer-Policy", "no-referrer".into()),
                 (
                     "Permissions-Policy",

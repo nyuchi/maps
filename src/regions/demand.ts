@@ -1,4 +1,6 @@
-import { isOriginAllowed, parseAllowedOrigins } from "../cors";
+import { allowedOrigins } from "../allowlist";
+import { breaker } from "../breaker";
+import { isOriginAllowed } from "../cors";
 import type { Env } from "../types";
 import { capsFrom, ledgerName, logEvent } from "./config";
 import type { DemandLedger, RecordOutcome } from "./ledger";
@@ -9,22 +11,21 @@ export function ledgerStub(env: Env): DurableObjectStub<DemandLedger> {
 }
 
 /**
- * Demand needs a browser of ours: an allow-listed Origin, or a same-origin
+ * Demand needs a browser of ours: an Origin on the allow-list (KV, see
+ * src/allowlist.ts, falling back to ALLOWED_ORIGINS), or a same-origin
  * fetch (Sec-Fetch-Site) from the map page, which sends no Origin and, with
  * no-referrer, no Referer. A script can fake both, so this is one layer next
  * to the per-client and global caps in the ledger, not the defence.
  * DEMAND_REQUIRE_ORIGIN=0 turns the check off.
  */
-export function mayCreateDemand(env: Env, headers: Headers): boolean {
+export async function mayCreateDemand(
+  env: Env,
+  headers: Headers,
+): Promise<boolean> {
   if (env.DEMAND_REQUIRE_ORIGIN === "0") return true;
+  if (headers.get("Sec-Fetch-Site") === "same-origin") return true;
   const origin = headers.get("Origin");
-  if (
-    origin &&
-    isOriginAllowed(origin, parseAllowedOrigins(env.ALLOWED_ORIGINS))
-  ) {
-    return true;
-  }
-  return headers.get("Sec-Fetch-Site") === "same-origin";
+  return !!origin && isOriginAllowed(origin, await allowedOrigins(env));
 }
 
 /** Cells this isolate reported lately, so a busy cell is one call, not many. */
@@ -59,6 +60,14 @@ export async function reportDemand(
   if (until !== undefined && until > now) return "skipped";
   if (recent.size >= RECENT_MAX) recent.clear();
   recent.set(memo, now + RECENT_TTL_MS);
+  // While the ledger keeps failing, stop calling it: demand is best effort
+  // and must never queue work behind a sick Durable Object.
+  const ledger = breaker(env, "ledger");
+  if (!ledger.allow()) {
+    recent.delete(memo);
+    logEvent("maps.demand", { outcome: "breaker_open", cell: input.cell });
+    return "skipped";
+  }
   try {
     const outcome = await ledgerStub(env).record(
       {
@@ -68,9 +77,11 @@ export async function reportDemand(
       },
       capsFrom(env),
     );
+    ledger.success();
     logEvent("maps.demand", { outcome, cell: input.cell });
     return outcome;
   } catch (err) {
+    ledger.failure();
     recent.delete(memo);
     logEvent("maps.demand", {
       outcome: "error",

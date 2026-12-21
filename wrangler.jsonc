@@ -39,12 +39,12 @@
     // slash. maps.nyuchi.com is the owner-confirmed host. When this is unset
     // or invalid the Worker falls back to the origin of the request.
     "PUBLIC_BASE_URL": "https://maps.nyuchi.com",
-    // Comma-separated origins allowed to frame /embed/ and to record region
-    // demand. NOT CORS: CORS is open (Access-Control-Allow-Origin: *). A leading
-    // "*." label after the scheme matches any subdomain. Production only:
-    // for local development put ALLOWED_ORIGINS (with http://localhost:3000)
-    // in .dev.vars, see .dev.vars.example.
-    "ALLOWED_ORIGINS": "https://weather.mukoko.com,https://weatherstations.nyuchi.com,https://kweli.mukoko.com",
+    // Fallback list of origins that may record region demand, used only when
+    // the ALLOWLIST KV list (below) is missing or unreadable; keep the two in
+    // step. NOT CORS (CORS is open). A leading "*." label after the scheme
+    // matches any subdomain. Production only: for local development put
+    // ALLOWED_ORIGINS (with http://localhost:3000) in .dev.vars.
+    "ALLOWED_ORIGINS": "https://weather.mukoko.com,https://weatherstations.nyuchi.com,https://kweli.mukoko.com,https://travel-info.co.zw,https://www.travel-info.co.zw,https://iconic-expeditions.com,https://www.iconic-expeditions.com",
     // Origin auth for /v1: "off" (today's behaviour), "log" (verify and
     // count, never reject) or "enforce" (401 without a valid signature from
     // the Nyuchi Servers API). The verification keys are the Worker secret
@@ -107,7 +107,31 @@
     { "binding": "USAGE", "dataset": "nyuchi_maps_usage" },
   ],
 
+  // The allow-list of Nyuchi's own, partner and project sites that may record
+  // region demand (src/allowlist.ts, docs/allowlist.md). Key "origins" holds
+  // the list; edit it with wrangler, no deploy needed. Namespace
+  // nyuchi-maps-allowlist in the Nyuchi Web Services account.
+  "kv_namespaces": [
+    { "binding": "ALLOWLIST", "id": "5b055e6e2f564c7d9667fd49f39bc07f" },
+  ],
+
+  // Logs and traces, both kept in Cloudflare. Set here, not only in the
+  // dashboard: a deploy applies this block, so anything missing from it is
+  // switched off again. Traces sample every request while traffic is small;
+  // lower traces.head_sampling_rate (for example 0.05) when volume grows,
+  // since stored traces count toward Observability usage.
   "observability": {
     "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "invocation_logs": true,
+      "persist": true,
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "persist": true,
+    },
   },
 }
