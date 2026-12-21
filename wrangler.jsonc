@@ -113,7 +113,23 @@
     { "binding": "ALLOWLIST", "id": "5b055e6e2f564c7d9667fd49f39bc07f" },
   ],
 
+  // Logs and traces, both kept in Cloudflare. Set here, not only in the
+  // dashboard: a deploy applies this block, so anything missing from it is
+  // switched off again. Traces sample every request while traffic is small;
+  // lower traces.head_sampling_rate (for example 0.05) when volume grows,
+  // since stored traces count toward Observability usage.
   "observability": {
     "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "invocation_logs": true,
+      "persist": true,
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "persist": true,
+    },
   },
 }
