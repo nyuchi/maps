@@ -9,6 +9,7 @@
 //! parity is proven by golden files and replayed traffic, see
 //! `rust/README.md`.
 
+pub mod allowlist;
 pub mod cors;
 pub mod credits;
 pub mod grid;

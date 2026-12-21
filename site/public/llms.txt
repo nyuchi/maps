@@ -32,12 +32,15 @@ Base URL: https://maps.nyuchi.com/v1
 
 The tiles are a Produced Work under the Open Database Licence (ODbL). Show the credit on every map. Take its text from the TileJSON attribution field and never retype it. MapLibre, the Leaflet adapter and OpenLayers show it for you when they read the style or the TileJSON.
 
+## The embed page is open too
+
+Any website may frame the embed page (https://maps.nyuchi.com/embed/). Parameters: center and each marker are longitude,latitude; markers are separated by | (up to 50); zoom is 0 to 22; label names the map for screen readers; style is light or dark; controls=0 hides the zoom buttons. The embed builder at https://maps.nyuchi.com/embed-builder/ writes the snippet.
+
 ## What still needs approval
 
-- Framing the embed page (https://maps.nyuchi.com/embed/) on your own site: only listed sites may frame it. You can draw the same map yourself with MapLibre and the open style instead.
 - Building new areas on demand: only listed sites trigger a build when a tile outside the stored coverage is requested. Others get an empty tile there.
 
-To ask for either, open an issue at https://github.com/nyuchi/maps/issues.
+To ask, open an issue at https://github.com/nyuchi/maps/issues.
 
 ## Planned
 

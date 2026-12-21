@@ -9,8 +9,10 @@ export interface Env {
   RATE_LIMITER?: RateLimit;
   /** Public origin for URLs in TileJSON and styles (no trailing slash). */
   PUBLIC_BASE_URL?: string;
-  /** Comma-separated first-party origins allowed by CORS. */
+  /** Comma-separated origins that may record region demand: the fallback for ALLOWLIST. */
   ALLOWED_ORIGINS?: string;
+  /** KV namespace nyuchi-maps-allowlist: key "origins" holds the allow-list (src/allowlist.ts). */
+  ALLOWLIST?: KVNamespace;
   /** Origin auth mode: "off" (default), "log" or "enforce". */
   ORIGIN_AUTH?: string;
   /** Secret: verification keys as "kid:secret,kid:secret" (see originauth). */
