@@ -49,7 +49,9 @@ If you change `site/`, run `npm run build:web` and commit the regenerated
 
 - Credits and attribution live in `src/credits.ts` only; never write them by hand elsewhere.
 - Keep the Worker self-contained: no third-party hosts at runtime, and keep the
-  strict Content-Security-Policy. Vendored libraries stay pinned.
+  strict Content-Security-Policy. Vendored libraries stay pinned. The one
+  exception, approved by the owner, is the Cloudflare Web Analytics script on
+  the site's own pages; never on `/embed/`.
 - Public routes follow the OpenAPI contract in `openapi/`; change the contract
   and the code together. Errors use RFC 9457 Problem Details.
 - Secrets (`ORIGIN_AUTH_KEYS`, `BUILDER_TOKEN`) are Worker secrets, never files.

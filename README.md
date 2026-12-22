@@ -27,8 +27,10 @@ search box: a geocoder would need a third-party service or a gazetteer this
 Worker does not have, so it is left out.
 
 MapLibre GL JS (pinned, BSD-3-Clause) is vendored and served by the Worker
-itself, so a visitor's browser contacts no other host. The page ships with a
-strict Content-Security-Policy (`self` only, a worker, `data:` icons).
+itself. The pages ship with a strict Content-Security-Policy (`self`, a worker,
+`data:` icons), with one exception: the Cloudflare Web Analytics script, which
+counts page views and load times without cookies. `/embed/` does not allow it,
+so a map framed in another site contacts no other host.
 
 To use the same map in your own app, point MapLibre at the style. Any website may
 read it from the browser: CORS is open, there is no key, and there is no list to
