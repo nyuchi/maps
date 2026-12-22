@@ -451,26 +451,25 @@ describe("ORIGIN_AUTH=enforce", () => {
     expect(ok.headers.get("Access-Control-Allow-Origin")).toBe("*");
   });
 
-  it("still applies the rate limiter to authenticated requests", async () => {
-    const limited = env({
-      RATE_LIMITER: { limit: async () => ({ success: false }) },
-    });
+  it("does not hold authenticated requests to the per-address limit", async () => {
+    // Signed traffic arrives from the Servers API's few egress addresses;
+    // limiting it by address would throttle every app behind it at once.
+    const limit = vi.fn(async () => ({ success: false }));
     const res = await call(
       "/v1/tiles.json",
-      limited,
+      env({ RATE_LIMITER: { limit } }),
       await signed("/v1/tiles.json", {}, { "CF-Connecting-IP": "203.0.113.7" }),
     );
-    expect(res.status).toBe(429);
+    expect(res.status).toBe(200);
+    expect(limit).not.toHaveBeenCalled();
   });
 
   it("rejects before the rate limiter, so unsigned calls spend no budget", async () => {
     const limit = vi.fn(async () => ({ success: true }));
     const e = env({ RATE_LIMITER: { limit } });
     const ip = { "CF-Connecting-IP": "203.0.113.7" };
-    await call("/v1/tiles.json", e, { headers: ip });
+    expect((await call("/v1/tiles.json", e, { headers: ip })).status).toBe(401);
     expect(limit).not.toHaveBeenCalled();
-    await call("/v1/tiles.json", e, await signed("/v1/tiles.json", {}, ip));
-    expect(limit).toHaveBeenCalledTimes(1);
   });
 });
 
