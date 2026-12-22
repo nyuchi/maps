@@ -129,7 +129,7 @@
   ],
 
   // The tiles Workflow (src/refresh/workflow.ts, docs/tiles-refresh.md):
-  // Mondays 03:40 UTC it cuts Africa and South East Asia out of the newest
+  // Mondays 03:40 UTC ("MON": Cloudflare counts 1 as Sunday) it cuts Africa and South East Asia out of the newest
   // Protomaps build into a new archive, checks it and switches
   // tiles/current.json to it; every 30 minutes, and whenever demand queues a
   // cell, it builds queued map regions. Created by the deploy itself; it
@@ -140,7 +140,7 @@
       "name": "nyuchi-maps-tiles",
       "binding": "TILES_WORKFLOW",
       "class_name": "TilesWorkflow",
-      "schedules": ["40 3 * * 1", "*/30 * * * *"],
+      "schedules": ["40 3 * * MON", "*/30 * * * *"],
       "concurrency": { "limit": 2 },
     },
   ],
