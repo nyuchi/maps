@@ -72,6 +72,11 @@
     },
   ],
 
+  // The storage Worker, which reads the same bucket from beside it, behind a
+  // cache every data centre shares (wrangler.storage.jsonc). When it does not
+  // answer, this Worker reads MAPS_BUCKET itself.
+  "services": [{ "binding": "STORAGE", "service": "nyuchi-maps-storage" }],
+
   // Per-IP limit on /v1 routes; tiles are counted only on an edge-cache miss.
   // namespace_id is ours to choose but must be unique in the Cloudflare
   // account, and is not a resource to create first. 1001 is the Mukoko API's

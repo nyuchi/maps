@@ -11,6 +11,7 @@ import {
 } from "pmtiles";
 import { guardedR2 } from "./breaker";
 import { archiveBytes } from "./edgecache";
+import { storedRange } from "./storage/client";
 import type { Env } from "./types";
 
 export const DEFAULT_TILES_KEY = "tiles/nyuchi-maps.pmtiles";
@@ -64,7 +65,8 @@ class R2Source implements Source {
 
   /**
    * The same archive for its small shared parts (header, directories,
-   * metadata), read through the data centre's cache (src/edgecache.ts).
+   * metadata), read through the data centre's cache (src/edgecache.ts), then
+   * the storage Worker (src/storage/), then the bucket.
    */
   shared(refresh = false): Source {
     return {
@@ -73,7 +75,12 @@ class R2Source implements Source {
         archiveBytes(
           this.env,
           { key: this.key, offset, length, etag },
-          () => this.getBytes(offset, length, signal, etag),
+          async () =>
+            (await storedRange(
+              this.env,
+              { key: this.key, offset, length, etag },
+              refresh,
+            )) ?? this.getBytes(offset, length, signal, etag),
           refresh,
         ),
     };
@@ -154,6 +161,22 @@ export function openArchive(env: Env, key: string): PMTiles {
   // The cache decompresses directories itself; this decompress only touches
   // tile bytes, which the client can inflate.
   return new PMTiles(source, cacheFor(env), passThrough);
+}
+
+/** One range of an archive straight from the bucket (the storage Worker). */
+export function readRange(
+  env: Env,
+  key: string,
+  offset: number,
+  length: number,
+  etag?: string,
+): Promise<RangeResponse> {
+  return new R2Source(env, key).getBytes(offset, length, undefined, etag);
+}
+
+/** Drop what this isolate holds for an archive that was replaced. */
+export function forgetArchive(env: Env, key: string): Promise<void> {
+  return cacheFor(env).invalidate(new R2Source(env, key));
 }
 
 /**
@@ -258,7 +281,7 @@ export async function describeArchive(
     return await attempt();
   } catch (err) {
     if (!(err instanceof EtagMismatch)) throw err;
-    await cacheFor(env).invalidate(new R2Source(env, key));
+    await forgetArchive(env, key);
     return attempt();
   }
 }

@@ -8,6 +8,20 @@ export default defineConfig({
   plugins: [
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
+      // The STORAGE binding needs a Worker of that name to exist. This one is
+      // always down, so the built-in entry falls back to R2; the real storage
+      // Worker is tested directly (test/storage.test.ts).
+      miniflare: {
+        workers: [
+          {
+            name: "nyuchi-maps-storage",
+            modules: true,
+            compatibilityDate: "2026-08-01",
+            script:
+              "export default { fetch: () => new Response(null, { status: 503 }) };",
+          },
+        ],
+      },
     }),
   ],
   test: {

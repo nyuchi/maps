@@ -5,6 +5,10 @@ export interface Env {
   ASSETS: Fetcher;
   /** R2 bucket holding the PMTiles archive, glyphs and sprites. */
   MAPS_BUCKET: R2Bucket;
+  /** The storage Worker, beside the bucket (src/storage/). Optional: without it R2 is read directly. */
+  STORAGE?: Fetcher;
+  /** Milliseconds to wait for the storage Worker before reading R2. Default 3000. */
+  STORAGE_TIMEOUT_MS?: string;
   /** Workers rate limiting binding, keyed by client IP. */
   RATE_LIMITER?: RateLimit;
   /** Public origin for URLs in TileJSON and styles (no trailing slash). */

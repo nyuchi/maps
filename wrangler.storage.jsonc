@@ -1,0 +1,57 @@
+/**
+ * The storage Worker (src/storage/worker.ts): reads the bucket for the public
+ * Worker, and nothing else. See docs/ARCHITECTURE.md, "Storage".
+ *
+ * Deployed before wrangler.jsonc, which binds to it as STORAGE. It has no
+ * route and no workers.dev address: only a service binding reaches it.
+ */
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "nyuchi-maps-storage",
+  "main": "src/storage/worker.ts",
+  "compatibility_date": "2026-08-01",
+  "workers_dev": false,
+  "preview_urls": false,
+
+  // Workers Cache in front of this Worker: the caller's data centre, then an
+  // upper tier every data centre shares. Shared across versions, so a deploy
+  // does not empty it: keys carry the archive's ETag. After a change to what
+  // this Worker answers for the same key, purge it.
+  "cache": { "enabled": true, "cross_version_cache": true },
+
+  // On a cache miss, run beside the bucket. It is in Western Europe, and the
+  // Netherlands answered its reads fastest (57 ms at the median, against 86 ms
+  // from Paris and 130 ms from Dublin, December 2026).
+  "placement": { "region": "gcp:europe-west4" },
+
+  // Fill the cache ahead of the first visitor (src/storage/preload.ts).
+  "triggers": { "crons": ["17 */3 * * *"] },
+
+  // The archive to preload. Keep both in step with wrangler.jsonc.
+  "vars": {
+    "TILES_KEY": "tiles/nyuchi-maps.pmtiles",
+    "TILES_VERSION": "2",
+  },
+
+  "r2_buckets": [
+    {
+      "binding": "MAPS_BUCKET",
+      "bucket_name": "nyuchi-maps",
+    },
+  ],
+
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "invocation_logs": true,
+      "persist": true,
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "persist": true,
+    },
+  },
+}
