@@ -66,7 +66,13 @@ describe("live-archive pointer", () => {
     const b = await bucket();
     const { ctx, settle } = makeCtx();
     const path = "/v1/tiles/2/1/1.mvt";
-    const env = makeEnv(b, { EDGE_CACHE: "on", TILES_VERSION: "v-ptr-1" });
+    // Each side reads its own pointer key: the data centre's copy of a
+    // pointer is shared by every binding (see the test after this one).
+    const env = makeEnv(b, {
+      EDGE_CACHE: "on",
+      TILES_VERSION: "v-ptr-1",
+      TILES_POINTER_KEY: "tiles/none-1.json",
+    });
     expect(await tileText(await call(path, env, undefined, ctx))).toBe(
       "old-archive-tile",
     );
@@ -74,12 +80,43 @@ describe("live-archive pointer", () => {
     // A switch: a fresh bucket binding (a fresh isolate's view) with a
     // pointer. The cached old tile must not be served under the new version.
     const b2 = (await bucket()).put(
-      "tiles/current.json",
+      "tiles/current-2.json",
       pointer({ version: "v-ptr-2" }),
     );
-    const env2 = makeEnv(b2, { EDGE_CACHE: "on", TILES_VERSION: "v-ptr-1" });
+    const env2 = makeEnv(b2, {
+      EDGE_CACHE: "on",
+      TILES_VERSION: "v-ptr-1",
+      TILES_POINTER_KEY: "tiles/current-2.json",
+    });
     const res = await call(path, env2, undefined, ctx);
     expect(await tileText(res)).toBe("new-archive-tile");
+  });
+
+  it("keeps the pointer in the data centre's cache, not one R2 read per isolate", async () => {
+    const key = "tiles/current-edge.json";
+    const path = "/v1/tiles/2/1/1.mvt";
+    const first = (await bucket()).put(key, pointer({ version: "edge-1" }));
+    const one = makeCtx();
+    const env1 = makeEnv(first, { EDGE_CACHE: "on", TILES_POINTER_KEY: key });
+    expect(await tileText(await call(path, env1, undefined, one.ctx))).toBe(
+      "new-archive-tile",
+    );
+    await one.settle();
+    // A fresh binding (another isolate) finds the stored copy and does not
+    // read the pointer object at all.
+    let other = await bucket();
+    let env2 = makeEnv(other, { EDGE_CACHE: "on", TILES_POINTER_KEY: key });
+    for (let i = 0; i < 50; i++) {
+      other = await bucket();
+      env2 = makeEnv(other, { EDGE_CACHE: "on", TILES_POINTER_KEY: key });
+      await call(path, env2);
+      if (!other.gets.some((g) => g.key === key)) break;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    expect(other.gets.some((g) => g.key === key)).toBe(false);
+    expect(
+      other.gets.some((g) => g.key === "tiles/basemap/20261220.pmtiles"),
+    ).toBe(true);
   });
 
   it("falls back to the vars when the pointer is invalid", async () => {

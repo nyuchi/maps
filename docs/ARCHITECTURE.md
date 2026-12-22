@@ -42,6 +42,13 @@ MapLibre ──GET──► CORS (open: Access-Control-Allow-Origin: *)
    requests anyway). A replaced archive surfaces as an ETag mismatch, which the
    library retries. A matching `If-None-Match` is answered from the cached
    header, before the directory or the tile is read.
+   Behind the isolate's memory sits the data centre's own cache
+   (`src/edgecache.ts`): the header, the directories and the metadata block are
+   kept there too, so only the first request in a data centre reads them from
+   R2. The bucket is in Western Europe and these reads run one after the other,
+   so far from it they cost more than the tile itself. Directories are keyed by
+   the archive ETag. The header is keyed by `TILES_VERSION` and, on an ETag
+   mismatch, read from R2 and replaced.
 5. **Response**: tile bytes are passed through still compressed with
    `Content-Encoding: gzip` **and `encodeBody: "manual"`** (`responseInit` in
    `src/http.ts`): the runtime's default is to compress such a body again, which
@@ -87,6 +94,10 @@ Durable Object. Both sit behind a per-isolate circuit breaker
 - **Alerting**: each breaker change is one log line,
   `{"event":"maps.breaker","breaker":"r2"|"ledger","state":"open"|"closed"}`.
   Alert on `state = open` in Workers Observability.
+- **The regions manifest** is held in memory for `MANIFEST_TTL_SECONDS`, then
+  taken from the data centre's cache. A copy there that is past the TTL is used
+  while a new one is fetched behind it, so a new region shows within about a
+  minute of the first request for it. Below zoom 6 it is not read at all.
 - **Glyphs and sprites** are stored in the edge cache (key: origin + path)
   like tiles, so a repeat request reads nothing from R2 and spends no rate
   limit.

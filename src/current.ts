@@ -1,4 +1,5 @@
 import { guardedR2 } from "./breaker";
+import { background, storePointer, storedPointer } from "./edgecache";
 import { logEvent } from "./regions/config";
 import type { Env } from "./types";
 
@@ -93,9 +94,17 @@ export function fromVars(env: Env, defaultKey: string): CurrentArchive {
 }
 
 /**
- * The live base-map archive. The pointer is held in memory for 60 seconds per
- * isolate, so a switch reaches every isolate within a minute and costs one
- * small R2 read per isolate per minute.
+ * The live base-map archive. Every tile needs it before its cache lookup, so
+ * it must not cost a trip to the bucket (which is in one region) per tile:
+ *
+ * 1. Held in the isolate's memory for 60 seconds.
+ * 2. Else the data centre's cached copy (src/edgecache.ts). A copy older than
+ *    60 seconds is still used at once, and a fresh one is read from R2 in the
+ *    background for the next request.
+ * 3. Only a data centre with no copy at all waits for R2.
+ *
+ * A switch therefore reaches every data centre within about two minutes of
+ * its next request; the refresh waits longer than that before it checks.
  */
 export async function currentArchive(
   env: Env,
@@ -106,6 +115,27 @@ export async function currentArchive(
   if (have && now - have.at < POINTER_TTL_MS) {
     return have.pointer ?? fromVars(env, defaultKey);
   }
+  const stored = await storedPointer(env, pointerKey(env));
+  if (stored) {
+    const parsed = stored.text === "" ? null : parsePointer(stored.text);
+    if (stored.text === "" || parsed) {
+      held.set(env.MAPS_BUCKET, { at: now, pointer: parsed });
+      if (stored.ageMs >= POINTER_TTL_MS) {
+        background(fromBucket(env, defaultKey, have));
+      }
+      return parsed ?? fromVars(env, defaultKey);
+    }
+  }
+  return fromBucket(env, defaultKey, have);
+}
+
+/** Read the pointer from R2, hold it, and keep a copy in the edge cache. */
+async function fromBucket(
+  env: Env,
+  defaultKey: string,
+  have: Held | undefined,
+): Promise<Pointer> {
+  const now = Date.now();
   try {
     // Through the R2 breaker and timeout (src/breaker.ts): while it is open
     // this throws at once and the last good pointer is kept (below).
@@ -116,12 +146,12 @@ export async function currentArchive(
     if (!buf) {
       // No pointer is the normal state before the first refresh: not logged.
       held.set(env.MAPS_BUCKET, { at: now, pointer: null });
+      storePointer(env, pointerKey(env), "");
       return fromVars(env, defaultKey);
     }
-    const parsed =
-      buf.byteLength <= POINTER_MAX_BYTES
-        ? parsePointer(new TextDecoder().decode(buf))
-        : null;
+    const text =
+      buf.byteLength <= POINTER_MAX_BYTES ? new TextDecoder().decode(buf) : "";
+    const parsed = text ? parsePointer(text) : null;
     if (!parsed) throw new Error("invalid pointer");
     if (!have || have.pointer?.key !== parsed.key) {
       logEvent("maps.pointer", {
@@ -131,6 +161,7 @@ export async function currentArchive(
       });
     }
     held.set(env.MAPS_BUCKET, { at: now, pointer: parsed });
+    storePointer(env, pointerKey(env), text);
     return parsed;
   } catch (err) {
     logEvent("maps.pointer", { result: "stale", error: String(err) });

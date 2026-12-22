@@ -1,5 +1,6 @@
 import type { Header } from "pmtiles";
 import { guardedR2 } from "../breaker";
+import { background, storeManifest, storedManifest } from "../edgecache";
 import type { Env } from "../types";
 import { manifestKey, manifestTtlMs, logEvent } from "./config";
 import {
@@ -123,43 +124,79 @@ function index(manifest: Manifest, at: number): Loaded {
   };
 }
 
+const MANIFEST_MAX_BYTES = 1_000_000;
+/** After serving an old copy, look again this soon for the refreshed one. */
+const RECHECK_MS = 5_000;
+
+/** The manifest object's text, or null when there is none. */
+async function readManifest(env: Env): Promise<string | null> {
+  const buf = await guardedR2(env, async () => {
+    const object = await env.MAPS_BUCKET.get(manifestKey(env));
+    return object ? (object as R2ObjectBody).arrayBuffer() : null;
+  });
+  if (!buf) return null;
+  if (buf.byteLength > MANIFEST_MAX_BYTES) return "";
+  return new TextDecoder().decode(buf);
+}
+
+/** Read the manifest again and replace the data centre's copy, if it is valid. */
+async function refreshStored(env: Env): Promise<void> {
+  const text = await readManifest(env);
+  if (text && parseManifest(text)) storeManifest(env, manifestKey(env), text);
+}
+
 /**
- * The manifest, held in memory for MANIFEST_TTL_SECONDS (60). A failed or
- * invalid read keeps the last good copy; with none, the manifest is empty.
- * An absent object is valid: no regions yet.
+ * The manifest, held in memory for MANIFEST_TTL_SECONDS (60), then taken from
+ * the data centre's cache, then from R2. A copy there that is older than the
+ * TTL is still used, once, while a fresh one is fetched behind it, so no tile
+ * waits for the bucket to answer "nothing changed". A TTL of 0 always reads R2.
+ *
+ * A failed or invalid read keeps the last good copy; with none, the manifest
+ * is empty. An absent object is valid: no regions yet.
  */
 export async function loadManifest(env: Env): Promise<Loaded> {
   const now = Date.now();
   const ttl = manifestTtlMs(env);
   const have = loaded.get(env.MAPS_BUCKET);
   if (have && now - have.at < ttl) return have;
+
+  const accept = (manifest: Manifest, at: number): Loaded => {
+    if (!have || have.manifest.version !== manifest.version) {
+      logEvent("maps.manifest", {
+        result: "loaded",
+        version: manifest.version,
+      });
+    }
+    const fresh = index(manifest, at);
+    loaded.set(env.MAPS_BUCKET, fresh);
+    return fresh;
+  };
+
+  const stored = ttl > 0 ? await storedManifest(env, manifestKey(env)) : null;
+  const storedParsed = stored ? parseManifest(stored.text) : null;
+  if (stored && storedParsed) {
+    if (stored.ageMs < ttl) return accept(storedParsed, now);
+    background(refreshStored(env));
+    return accept(storedParsed, now - ttl + Math.min(RECHECK_MS, ttl));
+  }
+
   try {
     // Through the R2 breaker: while it is open this throws at once and the
     // last good copy is kept (below), with no R2 call.
-    const buf = await guardedR2(env, async () => {
-      const object = await env.MAPS_BUCKET.get(manifestKey(env));
-      return object ? (object as R2ObjectBody).arrayBuffer() : null;
-    });
-    if (!buf) {
+    const text = await readManifest(env);
+    if (text === null) {
       logEvent("maps.manifest", { result: "missing" });
       const empty = index(EMPTY_MANIFEST, now);
       loaded.set(env.MAPS_BUCKET, empty);
       return empty;
     }
-    const parsed =
-      buf.byteLength <= 1_000_000
-        ? parseManifest(new TextDecoder().decode(buf))
-        : null;
+    const parsed = parseManifest(text);
     if (!parsed) {
       logEvent("maps.manifest", { result: "invalid" });
       throw new Error("invalid manifest");
     }
-    if (!have || have.manifest.version !== parsed.version) {
-      logEvent("maps.manifest", { result: "loaded", version: parsed.version });
-    }
-    const fresh = index(parsed, now);
-    loaded.set(env.MAPS_BUCKET, fresh);
-    return fresh;
+    if (ttl > 0) storeManifest(env, manifestKey(env), text);
+    return accept(parsed, now);
   } catch (err) {
     logEvent("maps.manifest", { result: "stale", error: String(err) });
     const keep = have ? { ...have, at: now } : index(EMPTY_MANIFEST, now);
@@ -191,6 +228,10 @@ function intersects(
   );
 }
 
+/** Whether where a tile lives depends on the manifest at all (see classify). */
+export const needsManifest = (z: number): boolean =>
+  z >= GRID_ZOOM && z <= REGION_MAXZOOM;
+
 /**
  * Where a tile lives. Below the grid zoom, or deeper than a region holds, the
  * primary archive answers as it always did and no demand is ever created.
@@ -200,7 +241,7 @@ export function classify(
   header: Header,
   t: TileCoords,
 ): Classification {
-  if (t.z < GRID_ZOOM || t.z > REGION_MAXZOOM) return { kind: "primary" };
+  if (!needsManifest(t.z)) return { kind: "primary" };
   const cell = cellOf(t.z, t.x, t.y);
   const id = cellId(cell);
   const inPrimary = state.primaryCells

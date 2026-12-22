@@ -472,7 +472,11 @@ describe("warming after a switch", () => {
       await make("old-tile"),
       "old1",
     );
-    const env1 = makeEnv(oldB, { EDGE_CACHE: "on", TILES_VERSION: "warm-old" });
+    const env1 = makeEnv(oldB, {
+      EDGE_CACHE: "on",
+      TILES_VERSION: "warm-old",
+      TILES_POINTER_KEY: "tiles/warm-none.json",
+    });
     const one = makeCtx();
     expect(await (await call(path, env1, undefined, one.ctx)).text()).toBe(
       "old-tile",
@@ -489,14 +493,24 @@ describe("warming after a switch", () => {
     const newB = new StubBucket()
       .put("tiles/test.pmtiles", await make("old-tile"), "old1")
       .put("tiles/basemap/new.pmtiles", await make("new-tile"), "new1")
-      .put("tiles/current.json", pointer(new Date().toISOString()));
-    const env2 = makeEnv(newB, { EDGE_CACHE: "on", TILES_VERSION: "warm-old" });
+      .put("tiles/warm-current.json", pointer(new Date().toISOString()));
+    const env2 = makeEnv(newB, {
+      EDGE_CACHE: "on",
+      TILES_VERSION: "warm-old",
+      TILES_POINTER_KEY: "tiles/warm-current.json",
+    });
     const two = makeCtx();
     const first = await call(path, env2, undefined, two.ctx);
     expect(first.headers.get("X-Tile-Cache")).toBe("previous");
     expect(await first.text()).toBe("old-tile");
     await two.settle();
-    const second = await call(path, env2, undefined, makeCtx().ctx);
+    // The new tile is read and cached in the background.
+    let second = await call(path, env2, undefined, makeCtx().ctx);
+    for (let i = 0; i < 50 && second.headers.get("X-Tile-Cache"); i++) {
+      await second.body?.cancel();
+      await new Promise((r) => setTimeout(r, 20));
+      second = await call(path, env2, undefined, makeCtx().ctx);
+    }
     expect(second.headers.get("X-Tile-Cache")).toBeNull();
     expect(await second.text()).toBe("new-tile");
 
@@ -504,12 +518,15 @@ describe("warming after a switch", () => {
     const stale = new StubBucket()
       .put("tiles/basemap/new.pmtiles", await make("new-tile"), "new1")
       .put(
-        "tiles/current.json",
+        "tiles/warm-stale.json",
         pointer("2026-01-01T00:00:00Z").replace(/warm-new/, "warm-new-2"),
       );
     const res = await call(
       path,
-      makeEnv(stale, { EDGE_CACHE: "on" }),
+      makeEnv(stale, {
+        EDGE_CACHE: "on",
+        TILES_POINTER_KEY: "tiles/warm-stale.json",
+      }),
       undefined,
       makeCtx().ctx,
     );

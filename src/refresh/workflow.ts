@@ -340,8 +340,9 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
       return doc;
     });
 
-    // Every isolate re-reads the pointer within a minute.
-    await step.sleep("let the switch reach every isolate", "90 seconds");
+    // Every data centre and isolate picks the switch up within about two
+    // minutes of its next request (src/current.ts).
+    await step.sleep("let the switch reach every data centre", "3 minutes");
 
     const smoke = await doStep("check the API serves it", async () => {
       const { default: app } = await import("../index");
@@ -462,7 +463,8 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
             return r.ok ? { ok: true } : { ok: false, error: r.error };
           },
         );
-        if (!done.ok) throw new NonRetryableError(done.error ?? "not published");
+        if (!done.ok)
+          throw new NonRetryableError(done.error ?? "not published");
         built.push(claim.cell);
       } catch (err) {
         await doStep(`give back cell ${claim.cell}`, () =>
