@@ -61,7 +61,7 @@ export interface Params {
   force?: boolean;
 }
 
-export const REFRESH_CRON = "40 3 * * 1";
+export const REFRESH_CRON = "40 3 * * MON";
 export const REGIONS_CRON = "*/30 * * * *";
 
 /** Region archives larger than this are refused (a land-heavy cell is ~100 MB). */

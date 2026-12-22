@@ -10,7 +10,7 @@ It does two jobs with one extract engine:
 
 | Job       | When                                                                                     | What it writes                                                               |
 | --------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `refresh` | Mondays 03:40 UTC (`40 3 * * 1`)                                                         | `tiles/basemap/<build>-<run>.pmtiles`, then the pointer `tiles/current.json` |
+| `refresh` | Mondays 03:40 UTC (`40 3 * * MON`)                                                       | `tiles/basemap/<build>-<run>.pmtiles`, then the pointer `tiles/current.json` |
 | `regions` | When demand queues a cell (started by the Worker), and every 30 minutes (`*/30 * * * *`) | `tiles/regions/6-<x>-<y>-<build>.pmtiles`, published through the ledger      |
 
 Two more modes are started by hand: `dry-run` and `rollback` (below).
