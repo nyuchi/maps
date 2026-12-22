@@ -451,26 +451,25 @@ describe("ORIGIN_AUTH=enforce", () => {
     expect(ok.headers.get("Access-Control-Allow-Origin")).toBe("*");
   });
 
-  it("still applies the rate limiter to authenticated requests", async () => {
-    const limited = env({
-      RATE_LIMITER: { limit: async () => ({ success: false }) },
-    });
+  it("does not hold authenticated requests to the per-address limit", async () => {
+    // Signed traffic arrives from the Servers API's few egress addresses;
+    // limiting it by address would throttle every app behind it at once.
+    const limit = vi.fn(async () => ({ success: false }));
     const res = await call(
       "/v1/tiles.json",
-      limited,
+      env({ RATE_LIMITER: { limit } }),
       await signed("/v1/tiles.json", {}, { "CF-Connecting-IP": "203.0.113.7" }),
     );
-    expect(res.status).toBe(429);
+    expect(res.status).toBe(200);
+    expect(limit).not.toHaveBeenCalled();
   });
 
   it("rejects before the rate limiter, so unsigned calls spend no budget", async () => {
     const limit = vi.fn(async () => ({ success: true }));
     const e = env({ RATE_LIMITER: { limit } });
     const ip = { "CF-Connecting-IP": "203.0.113.7" };
-    await call("/v1/tiles.json", e, { headers: ip });
+    expect((await call("/v1/tiles.json", e, { headers: ip })).status).toBe(401);
     expect(limit).not.toHaveBeenCalled();
-    await call("/v1/tiles.json", e, await signed("/v1/tiles.json", {}, ip));
-    expect(limit).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -566,5 +565,69 @@ describe("verifyOrigin", () => {
       result: "invalid",
       reason: "expired",
     });
+  });
+});
+
+describe("signed callers and the per-IP limit", () => {
+  // Server-side callers (Workers, hosted apps) share egress addresses, so a
+  // verified credential is not held to the per-address limit.
+  const IP = "203.0.113.9";
+  const refusing = (calls: { n: number }) => ({
+    limit: async () => (calls.n++, { success: false }),
+  });
+  const env = (calls: { n: number }, mode = "log") =>
+    makeEnv(bucketWithTile(), {
+      ORIGIN_AUTH: mode,
+      ORIGIN_AUTH_KEYS: KEYS,
+      RATE_LIMITER: refusing(calls),
+    });
+
+  it("does not limit a verified request, on tiles or other routes", async () => {
+    for (const mode of ["log", "enforce"]) {
+      for (const path of [TILE, "/v1/tiles.json"]) {
+        const calls = { n: 0 };
+        const res = await call(
+          path,
+          env(calls, mode),
+          await signed(path, {}, { "CF-Connecting-IP": IP }),
+        );
+        expect(res.status).toBe(200);
+        expect(calls.n).toBe(0);
+      }
+    }
+  });
+
+  it("still limits an unsigned request from the same address", async () => {
+    const calls = { n: 0 };
+    const res = await call(TILE, env(calls), {
+      headers: { "CF-Connecting-IP": IP },
+    });
+    expect(res.status).toBe(429);
+    expect(calls.n).toBe(1);
+  });
+
+  it("still limits a request with a bad or replayed credential", async () => {
+    const calls = { n: 0 };
+    const bad = await signed(
+      TILE,
+      { secret: OTHER_SECRET },
+      { "CF-Connecting-IP": IP },
+    );
+    expect((await call(TILE, env(calls), bad)).status).toBe(429);
+
+    const once = await signed(TILE, {}, { "CF-Connecting-IP": IP });
+    expect((await call(TILE, env(calls), once)).status).toBe(200);
+    // The same credential again is a replay: back under the limit.
+    expect((await call(TILE, env(calls), once)).status).toBe(429);
+  });
+
+  it("verifies nothing with ORIGIN_AUTH off, so every caller is limited", async () => {
+    const calls = { n: 0 };
+    const res = await call(
+      TILE,
+      env(calls, "off"),
+      await signed(TILE, {}, { "CF-Connecting-IP": IP }),
+    );
+    expect(res.status).toBe(429);
   });
 });

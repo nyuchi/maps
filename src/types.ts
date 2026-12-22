@@ -65,10 +65,22 @@ export interface Env {
   BREAKER_WINDOW_SECONDS?: string;
   /** Seconds an open breaker fails calls at once before a trial. Default 15. */
   BREAKER_OPEN_SECONDS?: string;
+  /**
+   * "off" stops a newly queued cell from starting the tiles Workflow at once
+   * (its 30-minute schedule still builds it). The parity run sets it so a
+   * local Workflow does not race the replayed builder for the same cell.
+   */
+  REGION_BUILD_ON_DEMAND?: string;
   /** The tiles Workflow (src/refresh): weekly refresh and region builds. */
   TILES_WORKFLOW?: Workflow<TilesParams>;
   /** Set to "off" to skip the Cache API (tests). */
   EDGE_CACHE?: string;
 }
 
-export type AppEnv = { Bindings: Env };
+/** Per-request values set by middleware. */
+export interface AppVariables {
+  /** True once originauth has verified a signed X-Nyuchi-Origin credential (log or enforce mode). */
+  originVerified?: boolean;
+}
+
+export type AppEnv = { Bindings: Env; Variables: AppVariables };

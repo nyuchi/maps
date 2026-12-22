@@ -64,7 +64,10 @@ same writes. Temporary objects are removed at the end of the run, failed or not.
 5. Wait 3 minutes (every data centre picks the pointer up within about two
    minutes of its next request), then
    fetch sample tiles through the Worker. If any comes from another archive,
-   switch back and fail.
+   fails, or the check cannot run at all, switch back (unless someone has
+   moved the pointer since) and fail. `src/refresh/publish.ts` holds this
+   part; `test/publish.test.ts` covers the switch, the switch back and the
+   clean-up.
 6. Delete refreshed archives that are neither live nor previous and were
    uploaded more than 14 days ago. `tiles/nyuchi-maps.pmtiles` is never
    deleted.

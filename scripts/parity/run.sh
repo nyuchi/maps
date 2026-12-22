@@ -25,7 +25,10 @@ put() { # <config> <persist dir>
     done )
 }
 
-VARS=(--var "BUILDER_TOKEN:$TOKEN" --var "ORIGIN_AUTH_KEYS:$KEYS" --var "ORIGIN_AUTH:$MODE" --var "MANIFEST_TTL_SECONDS:0")
+# REGION_BUILD_ON_DEMAND=off: the TypeScript Worker would otherwise start its
+# local tiles Workflow on every queued cell, and that run races the replayed
+# builder for the cell (the Rust origin has no Workflow).
+VARS=(--var "BUILDER_TOKEN:$TOKEN" --var "ORIGIN_AUTH_KEYS:$KEYS" --var "ORIGIN_AUTH:$MODE" --var "MANIFEST_TTL_SECONDS:0" --var "REGION_BUILD_ON_DEMAND:off")
 cleanup() {
   for p in "${PIDS[@]:-}"; do pkill -P "$p" 2>/dev/null || true; kill "$p" 2>/dev/null || true; done
 }
@@ -36,7 +39,7 @@ if [ "$LEDGER" = legacy ]; then
   # The TypeScript Worker runs as the secondary worker of the Rust one (its
   # Durable Object and builder routes); --var applies to the first config only,
   # so its values come from .dev.vars (git-ignored), removed on exit.
-  printf 'BUILDER_TOKEN=%s\nORIGIN_AUTH_KEYS=%s\nORIGIN_AUTH=%s\nMANIFEST_TTL_SECONDS=0\n' "$TOKEN" "$KEYS" "$MODE" >"$ROOT/.dev.vars"
+  printf 'BUILDER_TOKEN=%s\nORIGIN_AUTH_KEYS=%s\nORIGIN_AUTH=%s\nMANIFEST_TTL_SECONDS=0\nREGION_BUILD_ON_DEMAND=off\n' "$TOKEN" "$KEYS" "$MODE" >"$ROOT/.dev.vars"
   trap 'cleanup; rm -f "$ROOT/.dev.vars"' EXIT
 fi
 

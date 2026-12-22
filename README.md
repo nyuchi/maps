@@ -47,7 +47,8 @@ What a caller should know:
 
 - **Limit:** 1,800 requests a minute per IP address on `/v1`. Tiles, glyphs and
   sprites served from the edge cache do not count. Over the limit the answer is
-  `429` with `Retry-After: 60`.
+  `429` with `Retry-After: 60`. Requests signed with `X-Nyuchi-Origin` (our
+  own servers) are not limited by address.
 - **Outages:** if storage is slow or failing the answer is `503` with
   `Retry-After`; cached tiles keep being served. See docs/ARCHITECTURE.md,
   "Resilience".
