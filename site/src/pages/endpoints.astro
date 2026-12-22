@@ -9,7 +9,10 @@ import Copy from "../components/Copy.astro";
 import Shell from "../layouts/Shell.astro";
 import { API_BADGE, MAPS_API_BASE, MAPS_API_ENABLED, SITE_ORIGIN } from "../config";
 
-const STATE = MAPS_API_ENABLED ? "Available" : "Planned";
+// Until the Maps API is live, everything here is about the open addresses on
+// this site, so that what a visitor copies runs.
+const BASE = MAPS_API_ENABLED ? MAPS_API_BASE : `${SITE_ORIGIN}/v1`;
+const BADGE = MAPS_API_ENABLED ? API_BADGE : "Open, no key needed";
 const rows = [
   ["TileJSON", "Describes the tiles and carries the credits", "/tiles.json", "JSON"],
   ["XYZ tile", "Vector tiles, gzip", "/tiles/{z}/{x}/{y}.mvt", "MVT"],
@@ -21,7 +24,7 @@ const rows = [
   name: { text: name, sub },
   url: { text: path, mono: true },
   kind: { text: kind, badge: "secondary" as const },
-  state: { text: STATE, badge: "secondary" as const },
+  state: { text: "Available", badge: "secondary" as const },
 }));
 
 const origin = [
@@ -37,7 +40,10 @@ const origin = [
   url: { text: `${SITE_ORIGIN}${path}`, mono: true },
 }));
 
-const STYLE = `${MAPS_API_BASE}/styles/light.json?key=YOUR_KEY`;
+const STYLE = `${BASE}/styles/light.json${MAPS_API_ENABLED ? "?key=YOUR_KEY" : ""}`;
+const CURL = MAPS_API_ENABLED
+  ? `# From a server, with a secret key pair. Never put the secret in a web page.\ncurl -s \\\n  -H "X-Client-Id: $NYUCHI_CLIENT_ID" -H "X-Client-Secret: $NYUCHI_CLIENT_SECRET" \\\n  "${BASE}/tiles.json"\n\ncurl -s --compressed -o tile.mvt \\\n  -H "X-Client-Id: $NYUCHI_CLIENT_ID" -H "X-Client-Secret: $NYUCHI_CLIENT_SECRET" \\\n  "${BASE}/tiles/6/37/35.mvt"`
+  : `curl -s "${BASE}/tiles.json"\n\ncurl -s --compressed -o tile.mvt "${BASE}/tiles/6/37/35.mvt"`;
 const snippets: [string, string, string][] = [
   [
     "MapLibre GL JS",
@@ -57,7 +63,7 @@ const snippets: [string, string, string][] = [
   [
     "curl",
     "sh",
-    `# From a server, with a secret key pair. Never put the secret in a web page.\ncurl -s \\\n  -H "X-Client-Id: $NYUCHI_CLIENT_ID" -H "X-Client-Secret: $NYUCHI_CLIENT_SECRET" \\\n  "${MAPS_API_BASE}/tiles.json"\n\ncurl -s --compressed -o tile.mvt \\\n  -H "X-Client-Id: $NYUCHI_CLIENT_ID" -H "X-Client-Secret: $NYUCHI_CLIENT_SECRET" \\\n  "${MAPS_API_BASE}/tiles/6/37/35.mvt"`,
+    CURL,
   ],
 ];
 ---
@@ -73,8 +79,8 @@ const snippets: [string, string, string][] = [
   />
 
   {!MAPS_API_ENABLED && (
-    <Alert variant="warning" title="The api.nyuchi.com addresses are planned, not live">
-      <p>The Maps API at api.nyuchi.com is not enabled yet, so the api.nyuchi.com addresses below do not answer and the snippets cannot run as written. You don't have to wait: the same resources work today at https://maps.nyuchi.com/v1, open to any website with no key. They are listed at the end of the page.</p>
+    <Alert variant="warning" title="Everything on this page works today">
+      <p>The addresses below are open to any website, with no key and no sign-up. A second set with keys and usage counts is planned at api.nyuchi.com. It is not live yet, and you don't need to wait for it.</p>
     </Alert>
   )}
 
@@ -82,16 +88,16 @@ const snippets: [string, string, string][] = [
     <div class="min-w-0">
       <div class="flex flex-wrap items-center gap-[9px]">
         <p class="text-body-sm text-muted-foreground">Base URL</p>
-        <Badge variant="secondary">{API_BADGE}</Badge>
+        <Badge variant="secondary">{BADGE}</Badge>
       </div>
-      <p class="mt-1 font-mono text-body break-all">{MAPS_API_BASE}</p>
-      <p class="mt-2 max-w-prose text-body-sm text-muted-foreground">Served by api.nyuchi.com with a Nyuchi key. maps.nyuchi.com/v1, the tile origin behind it, is open to any website today with no key.</p>
+      <p class="mt-1 font-mono text-body break-all">{BASE}</p>
+      <p class="mt-2 max-w-prose text-body-sm text-muted-foreground">{MAPS_API_ENABLED ? "Served by api.nyuchi.com with a Nyuchi key. maps.nyuchi.com/v1, the tile origin behind it, is open to any website with no key." : "Call it straight from the browser or from a server."}</p>
     </div>
-    <Copy text={MAPS_API_BASE} label="Copy" about="base URL" />
+    <Copy text={BASE} label="Copy" about="base URL" />
   </Card>
 
   <DataTable
-    caption="Maps API resources, paths relative to the base URL"
+    caption="Map resources, paths relative to the base URL"
     showCaption
     columns={[
       { key: "name", label: "Resource" },
@@ -106,9 +112,9 @@ const snippets: [string, string, string][] = [
   <Card padding="md" class="grid gap-[14px]">
     <div class="flex flex-wrap items-center gap-[9px]">
       <h2 class="text-body font-semibold">Snippets</h2>
-      <Badge variant="secondary">{API_BADGE}</Badge>
+      <Badge variant="secondary">{BADGE}</Badge>
     </div>
-    <p class="max-w-prose text-body-sm text-muted-foreground">To try a snippet today, swap the address for the matching one on maps.nyuchi.com/v1 and leave the key out: no key is needed. When keys are issued, they come from the Nyuchi Console. Libraries that read the style or the TileJSON show the credit for you. If you draw tiles another way, show the credit text from the TileJSON's <code class="font-mono">attribution</code> field: it is a licence condition, and you should never retype it.</p>
+    <p class="max-w-prose text-body-sm text-muted-foreground">{MAPS_API_ENABLED ? "Keys come from the Nyuchi Console." : "Copy one and it runs as it is."} Libraries that read the style or the TileJSON show the credit for you. If you draw tiles another way, show the credit text from the TileJSON's <code class="font-mono">attribution</code> field: it is a licence condition, and you should never retype it.</p>
     {snippets.map(([name, lang, code], i) => (
       <details class="maps-snip" name="snippet" open={i === 0}>
         <summary class="inline-flex h-8 items-center rounded-full bg-muted px-4 text-body-sm font-medium pointer-coarse:h-11">{name}</summary>
@@ -119,7 +125,7 @@ const snippets: [string, string, string][] = [
 
   <Card padding="md" class="grid gap-[14px]">
     <h2 class="text-body font-semibold">Open to any website today</h2>
-    <p class="max-w-prose text-body-sm text-muted-foreground">Any website can use these addresses today, straight from the browser: no key, no sign-up and no list to join. Each IP address can make 1,800 requests a minute, and tiles served from the cache don't count. Two things still need your site added first: framing the embed page, and building new areas on demand. To ask, open an issue on github.com/nyuchi/maps.</p>
+    <p class="max-w-prose text-body-sm text-muted-foreground">Any website can use these addresses today, straight from the browser: no key, no sign-up and no list to join. Each IP address can make 1,800 requests a minute, and tiles served from the cache don't count. Any website may also show the embed page. One thing still needs your site added first: building new areas on demand. To ask, open an issue on github.com/nyuchi/maps.</p>
     <DataTable
       caption="Addresses on this origin"
       columns={[{ key: "name", label: "Resource" }, { key: "url", label: "Address" }]}

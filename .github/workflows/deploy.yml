@@ -171,4 +171,21 @@ jobs:
             check "body is not the expected health document"
           fi
 
+          # The parts a map needs, each through the same public address: the
+          # style, the tile description, a real tile (Harare) and the embed page.
+          expect() {
+            local path=$1 type=$2 got
+            got=$(curl --silent --show-error --compressed --max-time 20 \
+              --retry 3 --retry-all-errors --output part.bin \
+              --write-out '%{http_code} %{content_type}' "${BASE_URL}${path}" || echo 000)
+            case "$got" in
+              "200 ${type}"*) [ -s part.bin ] || check "${path} is empty" ;;
+              *) check "${path} answered ${got}, expected 200 ${type}" ;;
+            esac
+          }
+          expect /v1/styles/light.json application/json
+          expect /v1/tiles.json application/json
+          expect /v1/tiles/6/37/35.mvt application/vnd.mapbox-vector-tile
+          expect /embed/ text/html
+
           exit "$fail"
