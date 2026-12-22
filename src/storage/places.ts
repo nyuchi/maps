@@ -3,8 +3,10 @@
  *
  * `home` holds the places people actually opened on Nyuchi's sites in the week
  * to 22 December 2026 (nine tiles in ten were in Zimbabwe), so they are loaded
- * down to street level. `cities` are the largest cities of the countries the
- * map covers, loaded down to city level. Edit freely: a place costs one cached
+ * down to street level. `destinations` are the other places with a page, and so a
+ * map, on the travel site: the first visitor seen in Harare opened Nyanga, which
+ * was not here yet, and waited for the bucket. `cities` are the largest cities of
+ * the countries the map covers. Both are loaded down to city level. Edit freely: a place costs one cached
  * read per tile every few hours, and nothing when it is already cached.
  */
 export type Place = readonly [name: string, lon: number, lat: number];
@@ -20,6 +22,23 @@ export const HOME: readonly Place[] = [
   ["Chizarira", 27.85, -17.77],
   ["Hwange", 26.5, -18.36],
   ["Great Zimbabwe", 30.93, -20.27],
+];
+
+export const DESTINATIONS: readonly Place[] = [
+  // Centres as the travel site's own maps give them.
+  ["Nyanga", 32.78, -18.31],
+  ["Lake Chivero", 30.79, -17.9],
+  ["Save Valley", 32.1, -20.45],
+  // Approximate centres.
+  ["Mana Pools", 29.4, -15.8],
+  ["Matobo Hills", 28.5, -20.55],
+  ["Gonarezhou", 31.95, -21.6],
+  ["Matusadona", 28.55, -16.95],
+  ["Chimanimani", 33.05, -19.8],
+  ["Bvumba", 32.77, -19.1],
+  ["Chinhoyi Caves", 30.13, -17.36],
+  ["Domboshava", 31.17, -17.6],
+  ["Umfurudzi", 31.75, -17.05],
 ];
 
 export const CITIES: readonly Place[] = [

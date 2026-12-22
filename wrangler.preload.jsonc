@@ -16,12 +16,12 @@
   "preview_urls": false,
 
   "env": {
-    // From 01:00 UTC every three hours, so that the weekly refresh (Mondays at
+    // From 01:00 UTC every four hours, so that the weekly refresh (Mondays at
     // 03:40) is followed soon by a run. Two in southern Africa, twenty minutes apart. The second one's log says
     // how much of the first one's work another city there already had.
     "johannesburg": {
       "placement": { "region": "gcp:africa-south1" },
-      "triggers": { "crons": ["17 1-22/3 * * *"] },
+      "triggers": { "crons": ["17 1-21/4 * * *"] },
       "vars": { "REGION": "johannesburg" },
       "services": [
         { "binding": "STORAGE", "service": "nyuchi-maps-storage" },
@@ -30,7 +30,7 @@
     },
     "cape-town": {
       "placement": { "region": "aws:af-south-1" },
-      "triggers": { "crons": ["37 1-22/3 * * *"] },
+      "triggers": { "crons": ["37 1-21/4 * * *"] },
       "vars": { "REGION": "cape-town" },
       "services": [
         { "binding": "STORAGE", "service": "nyuchi-maps-storage" },
@@ -39,7 +39,7 @@
     },
     "europe": {
       "placement": { "region": "aws:eu-central-1" },
-      "triggers": { "crons": ["27 1-22/3 * * *"] },
+      "triggers": { "crons": ["27 1-21/4 * * *"] },
       "vars": { "REGION": "europe" },
       "services": [
         { "binding": "STORAGE", "service": "nyuchi-maps-storage" },
@@ -48,7 +48,7 @@
     },
     "singapore": {
       "placement": { "region": "aws:ap-southeast-1" },
-      "triggers": { "crons": ["47 1-22/3 * * *"] },
+      "triggers": { "crons": ["47 1-21/4 * * *"] },
       "vars": { "REGION": "singapore" },
       "services": [
         { "binding": "STORAGE", "service": "nyuchi-maps-storage" },

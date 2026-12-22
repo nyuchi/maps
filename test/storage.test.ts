@@ -504,6 +504,14 @@ describe("preloading", () => {
     expect(list.length).toBeLessThan(4000);
   });
 
+  it("covers what a phone shows of a travel page's map", () => {
+    const ids = new Set(preloadTiles(world).map((t) => `${t.z}/${t.x}/${t.y}`));
+    // What the first visitor in Harare asked for on Nyanga's page.
+    for (const x of [1209, 1210, 1211]) {
+      for (const y of [1129, 1130]) expect(ids).toContain(`11/${x}/${y}`);
+    }
+  });
+
   it("asks for exactly what the public Worker will ask for", async () => {
     const bucket = bucketWith("one", "e1");
     const preloaded = await preloadPaths(makeEnv(bucket));
