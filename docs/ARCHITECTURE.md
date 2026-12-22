@@ -60,8 +60,9 @@ MapLibre ──GET──► CORS (open: Access-Control-Allow-Origin: *)
    `Cache-Control: public, max-age=86400, s-maxage=2592000,
 stale-while-revalidate=86400`, and `304` on `If-None-Match`. Successful
    tiles are also stored in the Cache API under a key of origin + path +
-   `TILES_VERSION` only (a query string cannot bypass it; bumping the var
-   retires every tile of a replaced archive). CORS headers are applied after the
+   the archive version only: the pointer's `version`, or `TILES_VERSION` when
+   there is no pointer (a query string cannot bypass it; a new version retires
+   every tile of a replaced archive). CORS headers are applied after the
    cache so one cached object serves every allowed origin.
 
 Status codes: a tile absent from the archive but inside its zoom range is `204`
@@ -319,9 +320,58 @@ nonce on every attempt, retries included.
 
 The archive is a Protomaps build (OpenStreetMap, ODbL). The first slice is a
 regional extract (see `scripts/build-extract.md`); planet versus regional is the
-owner's decision. Updates are manual for now: rebuild, upload over the same
-key, bump `TILES_VERSION` and deploy (see `scripts/build-extract.md`). A
-scheduled refresh (a cron Worker) is a later step.
+owner's decision.
+
+Updates are weekly and automatic, and run inside Cloudflare: the Workflow
+`nyuchi-maps-tiles` (class `TilesWorkflow`, [`src/refresh/`](../src/refresh/),
+details in [`docs/tiles-refresh.md`](tiles-refresh.md)) is part of this Worker
+and is scheduled from `wrangler.jsonc`. Every Monday at 03:40 UTC it cuts
+Africa and South East Asia out of the newest Protomaps daily build by HTTP
+range reads, writes the new archive straight into R2 through the bucket
+binding (`tiles/basemap/<build>-<run>.pmtiles`, no API keys), checks it (tile
+type, gzip, zooms, bounds covering both regions, size against the live archive,
+and z0, z8 and z14 tiles in ten cities byte for byte against the build), and
+only then rewrites the pointer `tiles/current.json`
+([`src/current.ts`](../src/current.ts)). It then fetches tiles through the
+Worker and puts the old pointer back if they do not come from the new archive.
+
+```text
+tiles/current.json  {"key": "tiles/basemap/20261220-<run>.pmtiles",
+                     "version": "b20261220-<run>", "build": "20261220",
+                     "previous": {"key": ..., "version": ...}, ...}
+```
+
+The Worker reads the pointer once a minute per isolate. Its `key` is the live
+archive and its `version` replaces `TILES_VERSION` in the edge cache key, so a
+switch retires every cached tile of the old archive with no purge and no
+deploy, and a deploy cannot undo it. So that a switch does not leave the map
+cold, for three days after it a tile missing under the new version is answered
+from the copy cached under the previous one (marked `X-Tile-Cache: previous`)
+while the new tile is read and cached in the background. With no pointer, or
+before the first good read of one, the Worker uses `TILES_KEY` and
+`TILES_VERSION` as before; an unreadable pointer keeps the last good one.
+Browsers may keep a tile for up to a day (`max-age`).
+
+The new archive is written the way the serving path reads fastest: clustered
+(tiles in id order, repeated tiles stored once), a root directory in the first
+16 KiB, and leaf directories of a few thousand entries each, so a tile is at
+most one header read, one leaf read and one tile read, and the first two are
+cached per isolate.
+
+Rollback is a run of the Workflow with `{"mode": "rollback"}`: it points the
+map back at `previous` under a fresh version and holds that build until a newer
+one is published. The live and previous archives are always kept; older
+refreshed archives are deleted 14 days after they were replaced. The original
+`tiles/nyuchi-maps.pmtiles` is never deleted. A failed run logs one
+`maps.refresh` line with `result: "failed"` to Workers Observability, and the
+Workflow's run history in the dashboard shows which step failed.
+
+The same Workflow builds on-demand regions
+([`docs/ondemand-regions.md`](ondemand-regions.md)): when demand queues a cell
+it starts a run at once, and a run every 30 minutes picks up anything left.
+
+There is no minutely OSM replication: the source is Protomaps' daily planet
+build, so the map is at most about a week behind OpenStreetMap.
 
 ## Out of scope
 

@@ -79,6 +79,7 @@ export async function reportDemand(
     );
     ledger.success();
     logEvent("maps.demand", { outcome, cell: input.cell });
+    if (outcome === "recorded") await startRegionBuild(env, input.cell);
     return outcome;
   } catch (err) {
     ledger.failure();
@@ -89,5 +90,28 @@ export async function reportDemand(
       error: String(err),
     });
     return "skipped";
+  }
+}
+
+/**
+ * A cell has just been queued: start the tiles Workflow (src/refresh) to
+ * build it now rather than at its next 30-minute run. The instance id names
+ * the cell and the minute, so a burst of queued cells starts one run each at
+ * most. Never throws.
+ */
+export async function startRegionBuild(env: Env, cell: string): Promise<void> {
+  if (!env.TILES_WORKFLOW) return;
+  const minute = new Date().toISOString().slice(0, 16).replace(/\D/g, "");
+  try {
+    await env.TILES_WORKFLOW.create({
+      id: `region-${cell.replace(/\//g, "-")}-${minute}`,
+      params: { mode: "regions" },
+    });
+  } catch (err) {
+    logEvent("maps.demand", {
+      outcome: "build_not_started",
+      cell,
+      error: String(err),
+    });
   }
 }

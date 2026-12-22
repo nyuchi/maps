@@ -122,15 +122,17 @@ this first slice; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Configuration
 
-| Name              | Kind    | What it is                                                                                                                                                               |
-| ----------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `MAPS_BUCKET`     | binding | The R2 bucket `nyuchi-maps` (tiles, fonts and sprites)                                                                                                                   |
-| `ASSETS`          | binding | Static assets (`public/`: the map page, MapLibre, bundles)                                                                                                               |
-| `RATE_LIMITER`    | binding | Workers rate limiting, 1800 requests a minute per client IP                                                                                                              |
-| `PUBLIC_BASE_URL` | var     | Public origin for URLs in TileJSON and styles; `https://maps.nyuchi.com`                                                                                                 |
-| `ALLOWED_ORIGINS` | var     | Comma-separated origins that may record region demand (not CORS, which is open, and not the embed, which any site may frame); `https://*.example.com` matches subdomains |
-| `TILES_VERSION`   | var     | Part of the edge cache key; bump and deploy when the archive is replaced                                                                                                 |
-| `TILES_KEY`       | var     | Object key of the archive, `tiles/nyuchi-maps.pmtiles`                                                                                                                   |
+| Name                | Kind    | What it is                                                                                                                                                               |
+| ------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `MAPS_BUCKET`       | binding | The R2 bucket `nyuchi-maps` (tiles, fonts and sprites)                                                                                                                   |
+| `ASSETS`            | binding | Static assets (`public/`: the map page, MapLibre, bundles)                                                                                                               |
+| `RATE_LIMITER`      | binding | Workers rate limiting, 1800 requests a minute per client IP                                                                                                              |
+| `PUBLIC_BASE_URL`   | var     | Public origin for URLs in TileJSON and styles; `https://maps.nyuchi.com`                                                                                                 |
+| `ALLOWED_ORIGINS`   | var     | Comma-separated origins that may record region demand (not CORS, which is open, and not the embed, which any site may frame); `https://*.example.com` matches subdomains |
+| `TILES_VERSION`     | var     | Part of the edge cache key when there is no pointer; bump and deploy when that archive is replaced                                                                       |
+| `TILES_KEY`         | var     | Object key of the archive when there is no pointer, `tiles/nyuchi-maps.pmtiles`                                                                                          |
+| `TILES_POINTER_KEY` | var     | Optional. The live-archive pointer the tiles Workflow writes, default `tiles/current.json`; it names the archive and its cache version and wins over the two vars above  |
+| `TILES_WORKFLOW`    | binding | The Workflow `nyuchi-maps-tiles`: the weekly OpenStreetMap refresh and on-demand region builds ([docs/tiles-refresh.md](docs/tiles-refresh.md))                          |
 
 Origin authentication for `/v1` (off by default and `log` in production, so it
 never rejects a request; see
