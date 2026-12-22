@@ -60,6 +60,7 @@ import {
   resolveSource,
   type SourceDef,
 } from "./sources";
+import { storedObject, storedTile } from "./storage/client";
 import { buildStyle } from "./styles";
 import { registerWebRoutes } from "./web";
 import type { AppEnv } from "./types";
@@ -245,21 +246,40 @@ export function createApp(
       return new Response(null, { status: 304, headers });
     }
 
-    const found = await archive.getZxy(req.z, req.x, req.y, c.req.raw.signal);
-    if (!found) {
+    // Through the storage Worker: one trip, often answered by a copy another
+    // data centre already asked for. Without it, the reads are made from here.
+    const near = header.etag
+      ? await storedTile(c.env, {
+          key: archiveKey,
+          etag: header.etag,
+          z: req.z,
+          x: req.x,
+          y: req.y,
+        })
+      : null;
+    // When it did not answer, none of this tile's reads ask it again.
+    const data = near
+      ? near.data
+      : (
+          await openArchive(
+            { ...c.env, STORAGE: undefined },
+            archiveKey,
+          ).getZxy(req.z, req.x, req.y, c.req.raw.signal)
+        )?.data;
+    if (!data) {
       // Inside the archive's zoom range but no data here (ocean, empty cell).
       const empty: Record<string, string> = { "Cache-Control": CACHE_EMPTY };
       if (label) empty["X-Tile-Source"] = label;
       return new Response(null, { status: 204, headers: empty });
     }
 
-    const res = new Response(found.data, responseInit(200, headers));
+    const res = new Response(data, responseInit(200, headers));
     if (edge) {
       try {
         // Not res.clone(): a clone does not keep encodeBody "manual", so the
         // Cache API would gzip the already-gzipped bytes a second time.
         const copy = new Response(
-          found.data,
+          data,
           responseInit(200, new Headers(headers)),
         );
         c.executionCtx.waitUntil(edge.put(cacheKey, copy));
@@ -364,14 +384,17 @@ export function createApp(
       return fromArchive(c, key, primaryKey, req, edge);
     }
 
-    // On-demand regions: where does this tile live?
-    const header = await openArchive(c.env, key).getHeader();
+    // On-demand regions: where does this tile live? The header and the
+    // manifest do not depend on each other, so neither waits for the other.
+    // Below the grid zoom the primary archive always answers: the manifest
+    // could not change that, so a map opening zoomed out never waits for it.
+    const [header, state] = await Promise.all([
+      openArchive(c.env, key).getHeader(),
+      needsManifest(req.z) ? loadManifest(c.env) : null,
+    ]);
     if (tileExt(header) !== req.ext) {
       return jsonError(404, "format_mismatch", { "Cache-Control": CACHE_MISS });
     }
-    // Below the grid zoom the primary archive always answers: the manifest
-    // could not change that, so a map opening zoomed out never waits for it.
-    const state = needsManifest(req.z) ? await loadManifest(c.env) : null;
     const where: Classification = state
       ? classify(state, header, req)
       : { kind: "primary" };
@@ -490,6 +513,17 @@ export function createApp(
     key: string,
     contentType: string,
   ): Promise<Response> {
+    const near = await storedObject(c.env, key);
+    if (near?.data && near.etag) {
+      const headers = new Headers({
+        "Content-Type": contentType,
+        "Cache-Control": CACHE_ASSET,
+        ETag: `"${near.etag}"`,
+      });
+      return etagMatches(c.req.header("If-None-Match"), `"${near.etag}"`)
+        ? new Response(null, { status: 304, headers })
+        : new Response(near.data, { status: 200, headers });
+    }
     const object = await guardedR2(c.env, async () => {
       const o = await c.env.MAPS_BUCKET.get(key, {
         onlyIf: c.req.raw.headers,

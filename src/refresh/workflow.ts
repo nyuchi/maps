@@ -11,6 +11,7 @@ import { logEvent } from "../regions/config";
 import { ledgerStub } from "../regions/demand";
 import type { CompleteResult } from "../regions/ledger";
 import { cellBbox, parseCell } from "../regions/grid";
+import { STORAGE_ORIGIN, preloadPath } from "../storage/protocol";
 import type { Env } from "../types";
 import { bboxOf, bboxRing, cover, ringsOf, type Ring } from "./cover";
 import { readTile } from "./extract";
@@ -324,6 +325,21 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
         `new archive failed its checks: ${verdict.problems.join("; ")}`,
       );
     }
+
+    // Before the switch, so nobody meets an empty cache. Best effort: the
+    // storage Worker's own schedule does the same within three hours.
+    await doStep("load the busy places of the new archive", async () => {
+      try {
+        const res = await env.STORAGE?.fetch(
+          `${STORAGE_ORIGIN}${preloadPath(outKey)}`,
+          { method: "POST" },
+        );
+        await res?.body?.cancel();
+        return { status: res?.status ?? 0 };
+      } catch (err) {
+        return { status: 0, error: String(err).slice(0, 200) };
+      }
+    });
 
     const pointer = await doStep("switch the live archive", async () => {
       const doc = nextPointer({

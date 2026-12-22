@@ -1,6 +1,7 @@
 import type { Header } from "pmtiles";
 import { guardedR2 } from "../breaker";
 import { background, storeManifest, storedManifest } from "../edgecache";
+import { storedObject } from "../storage/client";
 import type { Env } from "../types";
 import { manifestKey, manifestTtlMs, logEvent } from "./config";
 import {
@@ -130,10 +131,16 @@ const RECHECK_MS = 5_000;
 
 /** The manifest object's text, or null when there is none. */
 async function readManifest(env: Env): Promise<string | null> {
-  const buf = await guardedR2(env, async () => {
-    const object = await env.MAPS_BUCKET.get(manifestKey(env));
-    return object ? (object as R2ObjectBody).arrayBuffer() : null;
-  });
+  // A TTL of 0 asks for the bucket's own answer, so it skips the storage
+  // Worker, whose copy may be half a minute old.
+  const near =
+    manifestTtlMs(env) > 0 ? await storedObject(env, manifestKey(env)) : null;
+  const buf = near
+    ? near.data
+    : await guardedR2(env, async () => {
+        const object = await env.MAPS_BUCKET.get(manifestKey(env));
+        return object ? (object as R2ObjectBody).arrayBuffer() : null;
+      });
   if (!buf) return null;
   if (buf.byteLength > MANIFEST_MAX_BYTES) return "";
   return new TextDecoder().decode(buf);

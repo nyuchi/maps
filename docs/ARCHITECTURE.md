@@ -1,7 +1,7 @@
 # Architecture
 
-Nyuchi Maps is platform infrastructure. One Worker, one R2 bucket, no tile
-server and no database.
+Nyuchi Maps is platform infrastructure. One public Worker, one private Worker
+that reads the bucket for it, one R2 bucket, no tile server and no database.
 
 ```text
 browser / app            Cloudflare edge Worker (Hono)                   R2 (one bucket)
@@ -9,7 +9,8 @@ MapLibre ──GET──► CORS (open: Access-Control-Allow-Origin: *)
                   ├─ /v1 non-tile routes: rate limit, validate, serve ──► fonts/…  sprites/…
                   └─ /v1 tiles: validate ─► Cache API (key: path + TILES_VERSION)
                                               hit ─► respond (no limiter, no R2)
-                                              miss ─► rate limit ─► pmtiles reader ──range──► tiles/nyuchi-maps.pmtiles
+                                              miss ─► rate limit ─► storage Worker (shared cache, beside R2) ──► tiles/nyuchi-maps.pmtiles
+                                                                └─ no answer ─► pmtiles reader ──range──► the same archive
 ```
 
 ## Request path
@@ -71,6 +72,53 @@ Status codes: a tile absent from the archive but inside its zoom range is `204`
 default to `no-store`); bad coordinates `400`; archive missing from the bucket
 `503 archive_unavailable` (`no-store`); storage slow or failing
 `503 archive_unavailable` with `Retry-After` (see Resilience below).
+
+## Storage
+
+The bucket is in Western Europe. A visitor in Harare or Singapore should not pay
+for that more than once, so a second Worker, `nyuchi-maps-storage`
+(`src/storage/worker.ts`, `wrangler.storage.jsonc`), reads it for the public one.
+It has no public address: only the `STORAGE` service binding reaches it.
+
+- **Shared cache.** Workers Cache sits in front of it: the caller's data centre,
+  then an upper tier all data centres share. The Cache API the public Worker
+  uses is per data centre, so without this a tile read for Johannesburg did
+  nothing for Harare.
+- **Placement.** On a miss it runs in the Netherlands, beside the bucket. The
+  header, directory and tile reads are then local, and the caller waits for the
+  way there and back (by the upper tier) instead of a trip per read. Placement works on a Worker's default entrypoint only, which is why this
+  is a second Worker and not a second entrypoint of the first.
+- **Counting and limits stay where they were.** Every request still runs the
+  public Worker, which counts it (`src/usage.ts`) and spends rate limit on a
+  miss of its own data centre's cache, before it asks the storage Worker. The
+  storage Worker counts nothing, so preloading never shows up as use.
+- **Never a dependency.** If it is missing, slow (`STORAGE_TIMEOUT_MS`, 2500),
+  failing, or its `storage` breaker is open, the public Worker reads R2 itself,
+  as it did before (`src/storage/client.ts`).
+
+**Keys and tags.** The path and query are the cache key, built in one place
+(`src/storage/protocol.ts`). A tile's key names the archive's object key and its
+R2 ETag, so a new archive gets new keys and an old entry can be unused but never
+wrong. The one read that cannot name the ETag, the header, names `TILES_VERSION`
+instead. Everything cut from an archive carries the tag `archive-<etag>`, which
+`ctx.cache.purge({ tags })` accepts from inside the storage Worker. The cache is
+shared across versions of the Worker (`cross_version_cache`), so a deploy does
+not empty it; a change to what it answers for the same key needs a purge.
+
+**Preloading** (`src/storage/preload.ts`). Every three hours the storage Worker
+asks itself, through its own cache, for every tile of the live archive down to
+zoom 5, the places people open most down to street level, and the region's large
+cities down to zoom 12 (`src/storage/places.ts`). What is cached already costs a
+lookup and no read. The weekly refresh asks for the same tiles of the new archive
+(`POST /preload?key=`) before it switches the map to it.
+
+**Cost.** Each call to the storage Worker is billed as a Worker request, a cache
+hit included, but a hit uses no CPU time. Only the public Worker's own misses
+reach it. Preloading adds about 500,000 a month.
+
+Its `TILES_KEY` and `TILES_VERSION` must match `wrangler.jsonc`: change both files
+together. If they differ, preloading fills keys nobody asks for and nothing else
+breaks.
 
 ## Resilience
 

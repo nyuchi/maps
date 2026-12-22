@@ -26,7 +26,8 @@ type State = "closed" | "open" | "half-open";
 export class CircuitBreaker {
   private failedAt: number[] = [];
   private openUntil = 0;
-  private trialInFlight = false;
+  /** When the current trial started, or 0 when none is running. */
+  private trialAt = 0;
 
   constructor(
     readonly name: string,
@@ -43,8 +44,12 @@ export class CircuitBreaker {
     const state = this.state(now);
     if (state === "closed") return true;
     if (state === "open") return false;
-    if (this.trialInFlight) return false;
-    this.trialInFlight = true;
+    // A trial whose request was cancelled reports nothing. After as long as
+    // the breaker stays open, another call may try instead.
+    if (this.trialAt !== 0 && now - this.trialAt < this.options.openMs) {
+      return false;
+    }
+    this.trialAt = now;
     return true;
   }
 
@@ -52,7 +57,7 @@ export class CircuitBreaker {
     this.failedAt = [];
     if (this.openUntil !== 0) {
       this.openUntil = 0;
-      this.trialInFlight = false;
+      this.trialAt = 0;
       logBreaker(this.name, "closed");
     }
   }
@@ -77,7 +82,7 @@ export class CircuitBreaker {
 
   private trip(now: number): void {
     this.openUntil = now + this.options.openMs;
-    this.trialInFlight = false;
+    this.trialAt = 0;
     this.failedAt = [];
     logBreaker(this.name, "open", { seconds: this.options.openMs / 1000 });
   }

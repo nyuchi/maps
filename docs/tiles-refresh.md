@@ -58,7 +58,9 @@ same writes. Temporary objects are removed at the end of the run, failed or not.
    regions, at least 4 GB and 80 to 125% of the live archive, and z0, z8 and
    z14 tiles at ten places byte for byte equal to the build. The archive is
    also opened with the reader the API serves with.
-4. Rewrite `tiles/current.json`, only if nobody changed it since step 1.
+4. Load the new archive's busiest tiles into the shared cache (best effort, see
+   ARCHITECTURE.md, "Storage"), then rewrite `tiles/current.json`, only if
+   nobody changed it since step 1.
 5. Wait 3 minutes (every data centre picks the pointer up within about two
    minutes of its next request), then
    fetch sample tiles through the Worker. If any comes from another archive,

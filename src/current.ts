@@ -1,6 +1,7 @@
 import { guardedR2 } from "./breaker";
 import { background, storePointer, storedPointer } from "./edgecache";
 import { logEvent } from "./regions/config";
+import { storedObject } from "./storage/client";
 import type { Env } from "./types";
 
 /**
@@ -101,7 +102,8 @@ export function fromVars(env: Env, defaultKey: string): CurrentArchive {
  * 2. Else the data centre's cached copy (src/edgecache.ts). A copy older than
  *    60 seconds is still used at once, and a fresh one is read from R2 in the
  *    background for the next request.
- * 3. Only a data centre with no copy at all waits for R2.
+ * 3. Only a data centre with no copy at all waits: for the storage Worker
+ *    (src/storage/), whose shared copy is under a minute old, or for R2.
  *
  * A switch therefore reaches every data centre within about two minutes of
  * its next request; the refresh waits longer than that before it checks.
@@ -129,7 +131,18 @@ export async function currentArchive(
   return fromBucket(env, defaultKey, have);
 }
 
-/** Read the pointer from R2, hold it, and keep a copy in the edge cache. */
+/** The live archive by the bucket's own answer, skipping every kept copy. */
+export const currentArchiveNow = (
+  env: Env,
+  defaultKey: string,
+): Promise<Pointer> =>
+  fromBucket(
+    { ...env, STORAGE: undefined },
+    defaultKey,
+    held.get(env.MAPS_BUCKET),
+  );
+
+/** Read the pointer, hold it, and keep a copy in the edge cache. */
 async function fromBucket(
   env: Env,
   defaultKey: string,
@@ -139,10 +152,13 @@ async function fromBucket(
   try {
     // Through the R2 breaker and timeout (src/breaker.ts): while it is open
     // this throws at once and the last good pointer is kept (below).
-    const buf = await guardedR2(env, async () => {
-      const object = await env.MAPS_BUCKET.get(pointerKey(env));
-      return object ? (object as R2ObjectBody).arrayBuffer() : null;
-    });
+    const near = await storedObject(env, pointerKey(env));
+    const buf = near
+      ? near.data
+      : await guardedR2(env, async () => {
+          const object = await env.MAPS_BUCKET.get(pointerKey(env));
+          return object ? (object as R2ObjectBody).arrayBuffer() : null;
+        });
     if (!buf) {
       // No pointer is the normal state before the first refresh: not logged.
       held.set(env.MAPS_BUCKET, { at: now, pointer: null });
