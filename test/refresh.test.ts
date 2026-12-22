@@ -26,6 +26,7 @@ import {
   sampleTiles,
   servesArchive,
   tileOf,
+  WORLD_ZOOM,
 } from "../src/refresh/policy";
 import {
   ExtractRefused,
@@ -204,6 +205,31 @@ describe("region cover", () => {
     expect(has(-0.1276, 51.5072)).toBe(false);
     expect(iv.length / 2).toBeLessThan(50_000);
   });
+
+  it("adds the whole world down to a zoom, and nothing outside deeper", () => {
+    const rings = ringsOf(JSON.parse(regionsText));
+    const plain = cover(rings, 14);
+    const iv = cover(rings, 14, WORLD_ZOOM);
+    const world = (4 ** (WORLD_ZOOM + 1) - 1) / 3;
+    expect(world).toBe(1365);
+    expect(iv[0]).toBe(0);
+    expect(iv[1]).toBeGreaterThanOrEqual(world);
+    // Rio de Janeiro is outside both regions.
+    for (const z of [0, 3, 5, 6, 14]) {
+      const t = tileOf(-43.2, -22.9, z);
+      const id = tileId(z, t.x, t.y);
+      expect(overlaps(iv, id, id + 1)).toBe(z <= WORLD_ZOOM);
+    }
+    // Every zoom past it is as before.
+    const deeper = (all: ReturnType<typeof cover>) => {
+      const out: number[] = [];
+      for (let i = 0; i < all.length; i += 2)
+        if (all[i + 1]! > world)
+          out.push(Math.max(world, all[i]!), all[i + 1]!);
+      return out;
+    };
+    expect(deeper(iv)).toEqual(deeper(plain));
+  });
 });
 
 // These build and read back whole archives tile by tile: slower than the
@@ -371,6 +397,14 @@ describe("refresh decisions", () => {
     expect(bad.join("\n")).toMatch(/under/);
     expect(bad.join("\n")).toMatch(/80 to 125/);
     expect(bad.join("\n")).toMatch(/Harare\) is missing/);
+  });
+
+  it("samples a tile of the world map outside the regions when asked", () => {
+    const bounds = [-26.5, -35.5, 141.5, 37.6] as const;
+    const extra = sampleTiles(14, bounds, WORLD_ZOOM).filter(
+      (t) => !sampleTiles(14, bounds).some((s) => s.name === t.name),
+    );
+    expect(extra).toEqual([{ name: "Rio de Janeiro", z: 5, x: 12, y: 18 }]);
   });
 
   it("pointer: new version keeps the previous; rollback holds the build back", () => {

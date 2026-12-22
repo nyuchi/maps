@@ -15,6 +15,12 @@ export const buildUrl = (build: string): string =>
 /** The tile schema major version @protomaps/basemaps 5.x styles read. */
 export const SCHEMA_MAJOR = 4;
 export const MAX_ZOOM = 14;
+/**
+ * The refresh keeps the whole world to this zoom (1,365 tiles), so a map
+ * opened outside the regions shows coasts, countries and big cities instead of
+ * nothing. One less than the region grid (z6), where on-demand cells start.
+ */
+export const WORLD_ZOOM = 5;
 /** Archives older than this, and neither live nor previous, are removed. */
 export const GRACE_DAYS = 14;
 
@@ -128,12 +134,18 @@ export interface Sample {
   y: number;
 }
 
-/** z0, then z8 and the deepest zoom at each sample place inside the bounds. */
+/**
+ * z0, then z8 and the deepest zoom at each sample place inside the bounds.
+ * With `worldTo`, first a tile of that zoom far outside the regions.
+ */
 export function sampleTiles(
   maxZoom: number,
   bounds: readonly [number, number, number, number],
+  worldTo?: number,
 ): Sample[] {
   const out: Sample[] = [{ name: "world", z: 0, x: 0, y: 0 }];
+  if (worldTo !== undefined)
+    out.push({ name: "Rio de Janeiro", ...tileOf(-43.2, -22.9, worldTo) });
   const [w, s, e, n] = bounds;
   for (const [name, lon, lat] of SAMPLE_PLACES) {
     if (lon < w || lon > e || lat < s || lat > n) continue;

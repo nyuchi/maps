@@ -2,7 +2,8 @@ import { zoomBase, hilbertIndex } from "./pmtiles";
 
 /**
  * Which tiles an extract keeps: every tile, at every zoom up to maxZoom, whose
- * area overlaps one of the region polygons. The answer is a sorted list of
+ * area overlaps one of the region polygons, and optionally the whole world at
+ * the lowest zooms. The answer is a sorted list of
  * half-open tile-id intervals, small enough to hold in memory: the descendants
  * of a tile form one contiguous run of ids at each deeper zoom (a property of
  * the Hilbert order PMTiles uses), so a tile wholly inside a polygon adds one
@@ -94,9 +95,15 @@ function edgesOf(rings: readonly Ring[]): Float64Array {
   return new Float64Array(out);
 }
 
-export function cover(rings: readonly Ring[], maxZoom: number): Intervals {
+/** `worldTo`: also keep every tile on Earth from zoom 0 to this zoom. */
+export function cover(
+  rings: readonly Ring[],
+  maxZoom: number,
+  worldTo = -1,
+): Intervals {
   const edges = edgesOf(rings);
-  const runs: number[] = [];
+  // Whole zooms are one run: zoom z ends where zoom z + 1 begins.
+  const runs: number[] = worldTo < 0 ? [] : [0, zoomBase(worldTo + 1)];
   const all = Array.from({ length: edges.length / 4 }, (_, i) => i * 4);
 
   const addWhole = (z: number, d: number): void => {
