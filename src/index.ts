@@ -4,8 +4,8 @@ import openapiYaml from "../openapi/openapi.yaml";
 import {
   ArchiveMissingError,
   UnsupportedCompressionError,
+  describeArchive,
   openArchive,
-  vectorLayers,
   tileContentType,
   tileEncoding,
   tileExt,
@@ -26,7 +26,12 @@ import {
 } from "./regions/fallback";
 import { cellId, type Cell } from "./regions/grid";
 import { internal } from "./regions/internal";
-import { classify, loadManifest } from "./regions/manifest";
+import {
+  classify,
+  loadManifest,
+  needsManifest,
+  type Classification,
+} from "./regions/manifest";
 import { cors } from "./cors";
 import { usage } from "./usage";
 import { originAuth } from "./originauth";
@@ -131,13 +136,11 @@ export function createApp(
   /** TileJSON 3.0.0 for one source, carrying its credits. */
   async function tileJson(c: Ctx, def: SourceDef): Promise<Response> {
     const key = sourceKey(c.env, def);
-    const header = await openArchive(c.env, key).getHeader();
+    // `layers` is required by TileJSON 3.0.0 for vector tiles; it is read from
+    // the archive's own metadata block.
+    const { header, layers } = await describeArchive(c.env, key);
     const ext = tileExt(header);
     if (!ext) return jsonError(500, "unsupported_tile_type");
-    // Required by TileJSON 3.0.0 for vector tiles; read from the archive's
-    // own metadata block.
-    const layers =
-      ext === "mvt" ? await vectorLayers(c.env, key, header) : null;
     const base = baseUrl(c.env, c.req.url);
     const prefix =
       def.id === DEFAULT_SOURCE_ID
@@ -355,8 +358,12 @@ export function createApp(
     if (tileExt(header) !== req.ext) {
       return jsonError(404, "format_mismatch", { "Cache-Control": CACHE_MISS });
     }
-    const state = await loadManifest(c.env);
-    const where = classify(state, header, req);
+    // Below the grid zoom the primary archive always answers: the manifest
+    // could not change that, so a map opening zoomed out never waits for it.
+    const state = needsManifest(req.z) ? await loadManifest(c.env) : null;
+    const where: Classification = state
+      ? classify(state, header, req)
+      : { kind: "primary" };
 
     if (where.kind === "region") {
       const regionKey = keyFor(`&r=${encodeURIComponent(where.region.key)}`);
@@ -366,7 +373,7 @@ export function createApp(
       if (limited) return limited;
       return fromArchive(c, where.region.key, regionKey, req, edge, "region");
     }
-    if (where.kind === "missing") {
+    if (state && where.kind === "missing") {
       return notStored(
         c,
         req,

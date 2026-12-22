@@ -4,11 +4,13 @@ import {
   PMTiles,
   ResolvedValueCache,
   TileType,
+  type Entry,
   type Header,
   type RangeResponse,
   type Source,
 } from "pmtiles";
 import { guardedR2 } from "./breaker";
+import { archiveBytes } from "./edgecache";
 import type { Env } from "./types";
 
 export const DEFAULT_TILES_KEY = "tiles/nyuchi-maps.pmtiles";
@@ -59,6 +61,23 @@ class R2Source implements Source {
     if (result === "mismatch") throw new EtagMismatch();
     return result;
   }
+
+  /**
+   * The same archive for its small shared parts (header, directories,
+   * metadata), read through the data centre's cache (src/edgecache.ts).
+   */
+  shared(refresh = false): Source {
+    return {
+      getKey: () => this.key,
+      getBytes: (offset, length, signal, etag) =>
+        archiveBytes(
+          this.env,
+          { key: this.key, offset, length, etag },
+          () => this.getBytes(offset, length, signal, etag),
+          refresh,
+        ),
+    };
+  }
 }
 
 /**
@@ -75,6 +94,48 @@ class R2Source implements Source {
  */
 const archiveCaches = new WeakMap<R2Bucket, ResolvedValueCache>();
 
+/**
+ * The isolate's cache, filled from the data centre's cache before R2. A tile's
+ * own bytes do not pass through here: the library reads those from the source.
+ */
+class SharedDirectoryCache extends ResolvedValueCache {
+  /** Archives whose stored header was found to be out of date. */
+  private readonly replaced = new Set<string>();
+
+  override getHeader(source: Source): Promise<Header> {
+    if (!(source instanceof R2Source)) return super.getHeader(source);
+    const key = source.getKey();
+    const refresh = !this.cache.has(key) && this.replaced.delete(key);
+    return super.getHeader(source.shared(refresh));
+  }
+
+  override getDirectory(
+    source: Source,
+    offset: number,
+    length: number,
+    header: Header,
+    signal?: AbortSignal,
+  ): Promise<Entry[]> {
+    return super.getDirectory(
+      source instanceof R2Source ? source.shared() : source,
+      offset,
+      length,
+      header,
+      signal,
+    );
+  }
+
+  /**
+   * The library calls this on an ETag mismatch and reads the header again
+   * without waiting, so the note is taken before anything asynchronous: the
+   * next header read then skips the stored copy and replaces it.
+   */
+  override invalidate(source: Source): Promise<void> {
+    this.replaced.add(source.getKey());
+    return super.invalidate(source);
+  }
+}
+
 /** Tile bytes are passed through still compressed (see tileEncoding). */
 export const passThrough = async (buf: ArrayBuffer): Promise<ArrayBuffer> =>
   buf;
@@ -82,7 +143,7 @@ export const passThrough = async (buf: ArrayBuffer): Promise<ArrayBuffer> =>
 function cacheFor(env: Env): ResolvedValueCache {
   let cache = archiveCaches.get(env.MAPS_BUCKET);
   if (!cache) {
-    cache = new ResolvedValueCache(200);
+    cache = new SharedDirectoryCache(200);
     archiveCaches.set(env.MAPS_BUCKET, cache);
   }
   return cache;
@@ -160,7 +221,7 @@ export async function vectorLayers(
   const cacheKey = `${key}|${header.etag ?? ""}`;
   let meta = perBucket.get(cacheKey);
   if (meta === undefined) {
-    const source = new R2Source(env, key);
+    const source = new R2Source(env, key).shared();
     const { data } = await source.getBytes(
       header.jsonMetadataOffset,
       header.jsonMetadataLength,
@@ -173,6 +234,33 @@ export async function vectorLayers(
   }
   const layers = meta?.vector_layers;
   return Array.isArray(layers) ? layers : null;
+}
+
+/**
+ * What a TileJSON needs from an archive: its header and, for vector tiles,
+ * `vector_layers`. An archive replaced since its header was kept is read again
+ * once. The library does that for tiles only, and a map asks for no tile until
+ * it has the TileJSON.
+ */
+export async function describeArchive(
+  env: Env,
+  key: string,
+): Promise<{ header: Header; layers: unknown[] | null }> {
+  const attempt = async () => {
+    const header = await openArchive(env, key).getHeader();
+    const layers =
+      header.tileType === TileType.Mvt
+        ? await vectorLayers(env, key, header)
+        : null;
+    return { header, layers };
+  };
+  try {
+    return await attempt();
+  } catch (err) {
+    if (!(err instanceof EtagMismatch)) throw err;
+    await cacheFor(env).invalidate(new R2Source(env, key));
+    return attempt();
+  }
 }
 
 const EXT: Partial<Record<TileType, string>> = {
