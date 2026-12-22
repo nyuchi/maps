@@ -540,7 +540,7 @@ describe("what the pages say", () => {
   it("says what is recorded, and is linked from every page", async () => {
     const { text } = await get("/privacy/");
     expect(text).toContain("kept for 7 days");
-    expect(text).toContain("1,800 requests a minute");
+    expect(text).toContain("10,000 requests a minute");
     expect(text).toContain("support@nyuchi.com");
     for (const path of PAGES) {
       expect((await get(path)).text, path).toContain('href="/privacy/"');
