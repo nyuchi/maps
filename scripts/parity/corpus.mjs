@@ -48,6 +48,9 @@ export function corpus({ sign, builderToken, authMode, prod = false }) {
   ])
     get(p);
   get("/explorer?x=1");
+  get("/explorer/?lang=sw");
+  get("/embed/?style=dark&lang=sw");
+  get("/embed/?style=%3Cx%3E&lang=EN");
   get("/embed/", { Origin: ORIGIN_OK });
   get("/openapi.json", { "If-None-Match": "*" });
 

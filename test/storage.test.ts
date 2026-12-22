@@ -7,8 +7,11 @@ import {
   OBJECT_ETAG,
   STORAGE_ORIGIN,
   objectPath,
+  packStart,
   rangePath,
+  startPath,
   tilePath,
+  unpackStart,
 } from "../src/storage/protocol";
 import storage, { archiveTag, handle, preload } from "../src/storage/worker";
 import type { Env } from "../src/types";
@@ -332,6 +335,139 @@ describe("the public Worker with the storage Worker behind it", () => {
     expect(res.status).toBe(429);
     expect(points).toHaveLength(1);
     expect(paths.filter((p) => p.startsWith("/tile/"))).toHaveLength(0);
+  });
+});
+
+describe("a data centre that holds nothing", () => {
+  const MANIFEST = JSON.stringify({ version: 3, grid_zoom: 6, regions: [] });
+  const START = startPath({
+    key: KEY,
+    version: "",
+    pointer: "tiles/current.json",
+    manifest: "tiles/regions.json",
+  });
+  const NEW_KEY = "tiles/next.pmtiles";
+  const cold = (bucket: StubBucket, extra: Partial<Env> = {}) => {
+    const own = new StubBucket();
+    const { binding, paths } = near(bucket);
+    const env = makeEnv(own, {
+      STORAGE: binding,
+      EDGE_CACHE: "on",
+      // Its own version and pointer, so no other test's entries are found.
+      TILES_VERSION: crypto.randomUUID(),
+      TILES_POINTER_KEY: `tiles/p-${crypto.randomUUID()}.json`,
+      MANIFEST_KEY: `tiles/m-${crypto.randomUUID()}.json`,
+      ...extra,
+    });
+    return { own, paths, env };
+  };
+
+  it("gets the pointer, manifest, header and metadata in one answer", async () => {
+    const bucket = bucketWith("one", "e1").put("tiles/regions.json", MANIFEST);
+    const res = await ask(START, makeEnv(bucket));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toContain("max-age=20,");
+    const start = unpackStart(await res.arrayBuffer())!;
+    expect(start).toMatchObject({
+      pointer: null,
+      manifest: MANIFEST,
+      key: KEY,
+      etag: "e1",
+    });
+    expect(new TextDecoder().decode(start.metadata!.data)).toBe(
+      '{"vector_layers":[{"id":"water","fields":{}}]}',
+    );
+  });
+
+  it("gets the archive the pointer names, not TILES_KEY", async () => {
+    const pointer = JSON.stringify({ key: NEW_KEY, version: "v9" });
+    const bucket = bucketWith("old", "e1")
+      .put(NEW_KEY, archive("new"), "e2")
+      .put("tiles/current.json", pointer);
+    const start = unpackStart(
+      await (await ask(START, makeEnv(bucket))).arrayBuffer(),
+    )!;
+    expect(start).toMatchObject({ pointer, manifest: null, etag: "e2" });
+    expect(start.key).toBe(NEW_KEY);
+    bucket.put("tiles/current.json", "not json");
+    expect((await ask(START, makeEnv(bucket))).status).toBe(409);
+  });
+
+  it("refuses keys that are not the map's", async () => {
+    const env = makeEnv(bucketWith("one", "e1"));
+    for (const over of [
+      { key: "private/x.pmtiles" },
+      { pointer: "private/x.json" },
+      { manifest: "tiles/test.pmtiles" },
+    ]) {
+      const path = startPath({
+        key: KEY,
+        version: "",
+        pointer: "tiles/current.json",
+        manifest: "tiles/regions.json",
+        ...over,
+      });
+      expect((await ask(path, env)).status).toBe(400);
+    }
+  });
+
+  it("answers the TileJSON after one trip, and the first tile after two", async () => {
+    const tj = cold(bucketWith("one", "e1"));
+    const res = await call("/v1/tiles.json", tj.env);
+    expect(await res.json()).toMatchObject({
+      vector_layers: [{ id: "water" }],
+    });
+    expect(tj.paths.map((p) => p.split("?")[0])).toEqual(["/start"]);
+    expect(tj.own.gets).toHaveLength(0);
+
+    const first = cold(bucketWith("one", "e1"));
+    const tile = await call("/v1/tiles/2/1/1.mvt", first.env);
+    expect(await tile.text()).toBe("one-b");
+    expect(first.paths.map((p) => p.split("?")[0])).toEqual([
+      "/start",
+      "/tile/2/1/1",
+    ]);
+    expect(first.own.gets).toHaveLength(0);
+  });
+
+  it("reads one by one, as before, when that answer is no use", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    for (const answer of [
+      async () => new Response("down", { status: 503 }),
+      async () => new Response("not a start", { status: 200 }),
+      async () => Response.json({ error: "not_found" }, { status: 404 }),
+    ]) {
+      resetBreakers();
+      const { binding } = always(async () => new Response("", { status: 503 }));
+      let calls = 0;
+      const once = {
+        fetch: (url: string) =>
+          calls++ === 0
+            ? answer()
+            : (binding.fetch as (u: string) => Promise<Response>)(url),
+      } as unknown as Fetcher;
+      const { env } = cold(new StubBucket(), {
+        MAPS_BUCKET: bucketWith("own", "e1") as unknown as R2Bucket,
+        STORAGE: once,
+      });
+      const res = await call("/v1/tiles/2/1/1.mvt", env);
+      expect(await res.text()).toBe("own-b");
+    }
+  });
+
+  it("packs and unpacks, and rejects anything else", () => {
+    const start = {
+      pointer: null,
+      key: KEY,
+      etag: "e1",
+      header: enc("header").buffer as ArrayBuffer,
+      metadata: { offset: 7, data: enc("meta").buffer as ArrayBuffer },
+    };
+    expect(unpackStart(packStart(start))).toEqual(start);
+    const bare = { ...start, manifest: null, metadata: null };
+    expect(unpackStart(packStart(bare))).toEqual(bare);
+    expect(unpackStart(enc("nonsense").buffer as ArrayBuffer)).toBeNull();
+    expect(unpackStart(new ArrayBuffer(0))).toBeNull();
   });
 });
 

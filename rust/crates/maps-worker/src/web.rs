@@ -16,7 +16,14 @@ pub enum Kind {
 }
 
 /// Serve a file from the `ASSETS` binding with the dashboard's headers.
-pub async fn serve(env: &Env, req: &Request, path: &str, kind: Kind) -> R<Response> {
+/// `style` and `lang` are the address's, for the two pages that open on a map.
+pub async fn serve(
+    env: &Env,
+    req: &Request,
+    path: &str,
+    kind: Kind,
+    (style, lang): (Option<String>, Option<String>),
+) -> R<Response> {
     let assets = env.assets("ASSETS")?;
     let res: Response = assets.fetch_request(req.clone()?).await?.into();
     if res.status() != 200 && res.status() != 304 {
@@ -30,6 +37,11 @@ pub async fn serve(env: &Env, req: &Request, path: &str, kind: Kind) -> R<Respon
         .map_err(|e| worker::Error::RustError(format!("{e:?}")))?;
     let set = |k: &str, v: &str| {
         let _ = headers.set(k, v);
+    };
+    let preloads = match kind {
+        Kind::Embed => Some(policy::map_preloads(style.as_deref(), lang.as_deref())),
+        Kind::Page if path == "/explorer/" => Some(policy::map_preloads(None, lang.as_deref())),
+        _ => None,
     };
     let (cache, extra): (&str, Vec<(&str, String)>) = match kind {
         Kind::Page => (
@@ -53,7 +65,14 @@ pub async fn serve(env: &Env, req: &Request, path: &str, kind: Kind) -> R<Respon
                 ("Cross-Origin-Resource-Policy", "cross-origin".into()),
             ],
         ),
-        Kind::Asset => (policy::asset_cache_control(path), vec![]),
+        Kind::Asset => (
+            policy::asset_cache_control(path),
+            if policy::asset_varies(path) {
+                vec![("Vary", "Accept-Encoding".into())]
+            } else {
+                vec![]
+            },
+        ),
         Kind::File => (policy::CACHE_STATIC, vec![]),
     };
     set("Cache-Control", cache);
@@ -61,6 +80,9 @@ pub async fn serve(env: &Env, req: &Request, path: &str, kind: Kind) -> R<Respon
     set("Cross-Origin-Resource-Policy", "same-origin");
     for (k, v) in extra {
         set(k, &v);
+    }
+    if let Some(link) = preloads {
+        set("Link", &link);
     }
     let body = res.body().map_or(Body::Empty, Body::Stream);
     Ok(js::build_with(res.status(), "", headers, body, false)?)

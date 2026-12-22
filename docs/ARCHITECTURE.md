@@ -105,6 +105,13 @@ instead. Everything cut from an archive carries the tag `archive-<etag>`, which
 shared across versions of the Worker (`cross_version_cache`), so a deploy does
 not empty it; a change to what it answers for the same key needs a purge.
 
+**Starting cold** (`src/start.ts`). The first request in a data centre needs the
+live-archive pointer, then that archive's header, then its metadata or the
+regions manifest. Each names the next, so from far away they cost a full trip
+each. `GET /start` reads all of them beside the bucket and answers once, and the
+public Worker keeps the parts as if it had read them one by one. When there is
+no answer it reads them one by one.
+
 **Preloading** (`src/storage/preload.ts`). Every three hours the storage Worker
 asks itself, through its own cache, for every tile of the live archive down to
 zoom 5, the places people open most down to street level, and the region's large
@@ -218,6 +225,15 @@ byte-identical output under Node 24 and Deno 2.9. The Explorer opens on a frame
 that shows Africa and South East Asia, the two areas in
 `scripts/extract-regions.geojson`; a test keeps the frame inside that file's
 bounding box. It sets no `maxBounds`, so a viewer can look anywhere.
+
+A first visit downloads mostly MapLibre, so two things keep it short. The build
+writes the large files a second time as `<name>.br`, compressed as hard as Brotli
+can, and `siteAsset` (`src/web.ts`) sends that copy to clients that take Brotli:
+a fifth smaller than what Cloudflare compresses on the fly. And `/explorer/` and
+`/embed/` carry a `Link: rel=preload` header (`mapPreloads`) naming what the map
+asks for once its script runs (TileJSON, style, icons, worker), so none of it
+waits for the script. The worker's address there must match the pinned MapLibre; a
+test checks it.
 
 ## Tile sources
 

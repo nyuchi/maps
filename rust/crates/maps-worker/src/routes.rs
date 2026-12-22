@@ -137,6 +137,17 @@ impl App {
         self.url.path()
     }
 
+    /// `style` and `lang` of a page address, for its preloads.
+    fn map_query(&self) -> (Option<String>, Option<String>) {
+        let first = |name: &str| {
+            self.url
+                .query_pairs()
+                .find(|(k, _)| k == name)
+                .map(|(_, v)| v.into_owned())
+        };
+        (first("style"), first("lang"))
+    }
+
     /// `target` for origin auth: path plus query as received.
     fn target(&self) -> String {
         match self.url.query() {
@@ -308,15 +319,16 @@ impl App {
                 }
                 "/embed" => return self.redirect("/embed/"),
                 "/favicon.png" | "/favicon-dark.png" | "/robots.txt" | "/llms.txt" => {
-                    return web::serve(&self.env, &self.req, path, Kind::File).await;
+                    return web::serve(&self.env, &self.req, path, Kind::File, (None, None)).await;
                 }
                 "/embed/" => {
-                    return web::serve(&self.env, &self.req, path, Kind::Embed).await;
+                    return web::serve(&self.env, &self.req, path, Kind::Embed, self.map_query())
+                        .await;
                 }
                 _ => {}
             }
             if policy::PAGES.contains(&path) {
-                return web::serve(&self.env, &self.req, path, Kind::Page).await;
+                return web::serve(&self.env, &self.req, path, Kind::Page, self.map_query()).await;
             }
             for page in policy::PAGES.iter().skip(1) {
                 if path == page.trim_end_matches('/') {
@@ -324,7 +336,7 @@ impl App {
                 }
             }
             if path == "/assets" || path.starts_with("/assets/") {
-                return web::serve(&self.env, &self.req, path, Kind::Asset).await;
+                return web::serve(&self.env, &self.req, path, Kind::Asset, (None, None)).await;
             }
         }
 

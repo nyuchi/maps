@@ -1,5 +1,6 @@
 //! Headers and policies of the static dashboard (mirrors `src/web.ts`).
 
+use crate::validate::parse_lang;
 use regex_lite::Regex;
 use std::sync::LazyLock;
 
@@ -55,6 +56,70 @@ pub fn asset_cache_control(path: &str) -> &'static str {
     }
 }
 
+static COMPRESSED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^/assets/(?:vendor/.+\.(?:mjs|css)|site/.+\.css)$").expect("valid regex")
+});
+
+/// Whether an asset also exists compressed (`<name>.br`), so its answer varies
+/// on `Accept-Encoding`. Only the TypeScript Worker sends that copy: it is the
+/// same file, smaller on the way.
+#[must_use]
+pub fn asset_varies(path: &str) -> bool {
+    COMPRESSED.is_match(path)
+}
+
+/// The worker script `MapLibre` starts, at the exact address it asks for.
+pub const MAPLIBRE_WORKER: &str =
+    "/assets/vendor/maplibre-gl/6.19.0/maplibre-gl-worker.mjs?v=6.19.0";
+
+/// `Link` header of `/explorer/` and `/embed/`: what `MapLibre` will ask for
+/// once it runs (mirrors `mapPreloads` in `src/web.ts`).
+#[must_use]
+pub fn map_preloads(style: Option<&str>, lang: Option<&str>) -> String {
+    fn preload(href: &str, media: &[&str], low: bool) -> String {
+        let mut out = format!("<{href}>; rel=preload; as=fetch; crossorigin");
+        if !media.is_empty() {
+            out.push_str(&format!("; media=\"{}\"", media.join(" and ")));
+        }
+        if low {
+            out.push_str("; fetchpriority=low");
+        }
+        out
+    }
+    const SHARP: &str = "(min-resolution: 1.01dppx)";
+    let only = style.filter(|s| matches!(*s, "light" | "dark"));
+    let query = lang
+        .filter(|l| !l.is_empty())
+        .and_then(|l| parse_lang(Some(l)))
+        .map_or_else(String::new, |l| format!("?lang={l}"));
+    let mut links = vec![preload("/v1/tiles.json", &[], false)];
+    for name in ["light", "dark"] {
+        if only.is_some_and(|o| o != name) {
+            continue;
+        }
+        let scheme = format!("(prefers-color-scheme: {name})");
+        let theme: Vec<&str> = if only.is_some() {
+            vec![]
+        } else {
+            vec![&scheme]
+        };
+        let sharp: Vec<&str> = theme.iter().copied().chain([SHARP]).collect();
+        links.push(preload(
+            &format!("/v1/styles/{name}.json{query}"),
+            &theme,
+            false,
+        ));
+        links.push(preload(
+            &format!("/v1/sprites/{name}@2x.json"),
+            &sharp,
+            true,
+        ));
+        links.push(preload(&format!("/v1/sprites/{name}@2x.png"), &sharp, true));
+    }
+    links.push(preload(MAPLIBRE_WORKER, &[], true));
+    links.join(", ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -79,6 +144,22 @@ mod tests {
         );
         assert_eq!(asset_cache_control("/assets/site/app.js"), CACHE_STATIC);
         assert_eq!(asset_cache_control("/assets/other/x.js"), CACHE_STATIC);
+    }
+
+    #[test]
+    fn preloads_follow_the_address() {
+        assert_eq!(
+            map_preloads(Some("dark"), Some("sw")),
+            "</v1/tiles.json>; rel=preload; as=fetch; crossorigin, \
+             </v1/styles/dark.json?lang=sw>; rel=preload; as=fetch; crossorigin, \
+             </v1/sprites/dark@2x.json>; rel=preload; as=fetch; crossorigin; media=\"(min-resolution: 1.01dppx)\"; fetchpriority=low, \
+             </v1/sprites/dark@2x.png>; rel=preload; as=fetch; crossorigin; media=\"(min-resolution: 1.01dppx)\"; fetchpriority=low, \
+             </assets/vendor/maplibre-gl/6.19.0/maplibre-gl-worker.mjs?v=6.19.0>; rel=preload; as=fetch; crossorigin; fetchpriority=low"
+        );
+        let open = map_preloads(Some("<x>"), Some("en>; rel=x"));
+        assert_eq!(open, map_preloads(None, None));
+        assert!(open.contains("light.json>; rel=preload; as=fetch; crossorigin; media=\"(prefers-color-scheme: light)\""));
+        assert!(open.contains("dark.json>"));
     }
 
     #[test]
