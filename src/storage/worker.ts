@@ -11,6 +11,7 @@ import { guardedR2 } from "../breaker";
 import { currentArchiveNow, parsePointer, pointerKey } from "../current";
 import { logEvent, manifestKey } from "../regions/config";
 import type { Env } from "../types";
+import { type Ask, loadAll } from "./load";
 import { preloadTiles } from "./preload";
 import {
   EMPTY_TILE,
@@ -32,7 +33,7 @@ import {
  *
  * - `cache`: Cloudflare keeps its answers in front of it, in the caller's data
  *   centre and in an upper tier that its region shares. One visitor's
- *   miss therefore helps visitors everywhere, and a hit never runs this code.
+ *   miss therefore helps the region, and a hit never runs this code.
  * - `placement`: on a miss it runs beside the bucket, so the header, directory
  *   and tile reads are local and the caller pays for one trip, not one each.
  *
@@ -59,7 +60,6 @@ const NO_STORE = "no-store";
 const MAX_RANGE_BYTES = 16 * 1024 * 1024;
 /** A manifest or metadata block larger than this is asked for on its own. */
 const MAX_START_PART_BYTES = 128 * 1024;
-const PRELOAD_AT_ONCE = 6;
 
 const ARCHIVE_KEY = /^tiles\/[A-Za-z0-9._/-]+\.pmtiles$/;
 const JSON_KEY = /^tiles\/[A-Za-z0-9._-]+\.json$/;
@@ -225,19 +225,14 @@ export async function handle(request: Request, env: Env): Promise<Response> {
   }
 }
 
-/** One call to this Worker through its own cache, as the public Worker's are. */
-type Ask = (path: string) => Promise<Response>;
-
 /**
- * Ask for every tile worth having before anyone does (preload.ts). What is
- * cached already costs one lookup and no read, so this is safe to run often:
- * it fills the gaps a new archive, an expiry or a new place leaves.
+ * The path of every read worth having before anyone asks (preload.ts), for the
+ * live archive or the one named.
  */
-export async function preload(
+export async function preloadPaths(
   env: Env,
-  ask: Ask,
   archive?: string,
-): Promise<void> {
+): Promise<string[]> {
   // Both straight from the bucket: right after a switch, a remembered pointer
   // or header would send the whole run to the old archive's tiles.
   const key =
@@ -245,8 +240,8 @@ export async function preload(
     (await currentArchiveNow(env, env.TILES_KEY || DEFAULT_TILES_KEY)).key;
   const header = await openArchiveUncached(env, key).getHeader();
   const etag = header.etag;
-  if (!etag) return;
-  const paths = [
+  if (!etag) return [];
+  return [
     rangePath({
       key,
       offset: 0,
@@ -263,25 +258,6 @@ export async function preload(
     objectPath(pointerKey(env)),
     ...preloadTiles(header).map((t) => tilePath({ key, etag, ...t })),
   ];
-  const seen: Record<string, number> = {};
-  let next = 0;
-  const work = async () => {
-    for (let path = paths[next++]; path; path = paths[next++]) {
-      let outcome: string;
-      try {
-        const res = await ask(path);
-        await res.arrayBuffer();
-        outcome = res.ok
-          ? (res.headers.get("Cf-Cache-Status") ?? "none").toLowerCase()
-          : `http_${res.status}`;
-      } catch {
-        outcome = "failed";
-      }
-      seen[outcome] = (seen[outcome] ?? 0) + 1;
-    }
-  };
-  await Promise.all(Array.from({ length: PRELOAD_AT_ONCE }, work));
-  logEvent("maps.preload", { tiles: paths.length, ...seen });
 }
 
 /** This Worker's own default entrypoint, with the cache in front of it. */
@@ -293,20 +269,31 @@ function selfAsk(ctx: ExecutionContext): Ask {
 
 export default {
   async fetch(request, env, ctx): Promise<Response> {
-    if (request.method === "GET") return handle(request, env);
     const url = new URL(request.url);
-    if (request.method !== "POST" || url.pathname !== PRELOAD_PATH) {
+    if (url.pathname !== PRELOAD_PATH) {
+      if (request.method === "GET") return handle(request, env);
       return fail(404, "not_found");
     }
     const key = url.searchParams.get("key") ?? undefined;
     if (key !== undefined && !ARCHIVE_KEY.test(key)) {
       return fail(400, "bad_request");
     }
-    // Awaited: work after the response would be cut off at 30 seconds.
-    await preload(env, selfAsk(ctx), key);
+    // GET: the list, for the regional Workers (region.ts) to load themselves.
+    if (request.method === "GET") {
+      try {
+        return Response.json(await preloadPaths(env, key), {
+          headers: { "Cache-Control": NO_STORE },
+        });
+      } catch (err) {
+        console.error("preload list failed", err);
+        return fail(503, "storage_unavailable");
+      }
+    }
+    if (request.method !== "POST") return fail(404, "not_found");
+    // POST: load it here, beside the bucket. Awaited: work after the response
+    // would be cut off at 30 seconds.
+    const seen = await loadAll(await preloadPaths(env, key), selfAsk(ctx));
+    logEvent("maps.preload", { region: "storage", ...seen });
     return Response.json({ done: true });
-  },
-  async scheduled(_controller, env, ctx): Promise<void> {
-    await preload(env, selfAsk(ctx));
   },
 } satisfies ExportedHandler<Env>;

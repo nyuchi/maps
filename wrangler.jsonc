@@ -83,7 +83,7 @@
   ],
 
   // The storage Worker, which reads the same bucket from beside it, behind a
-  // cache every data centre shares (wrangler.storage.jsonc). When it does not
+  // cache its region shares (wrangler.storage.jsonc). When it does not
   // answer, this Worker reads MAPS_BUCKET itself.
   "services": [{ "binding": "STORAGE", "service": "nyuchi-maps-storage" }],
 

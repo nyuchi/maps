@@ -127,8 +127,9 @@ export function unpackStart(bytes: ArrayBuffer): Start | null {
 }
 
 /**
- * POST: fill the cache now. With a `key`, for that archive and not the live
- * one: the refresh loads a new archive before it switches the map to it.
+ * GET: the paths worth loading ahead of time, as a JSON list. POST: load them
+ * now. With a `key`, for that archive and not the live one: the refresh loads a
+ * new archive before it switches the map to it.
  */
 export const PRELOAD_PATH = "/preload";
 export const preloadPath = (key: string): string =>
