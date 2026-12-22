@@ -512,11 +512,14 @@ describe("the built pages (real assets in workerd)", () => {
 // ---- What the pages say: honest content, one config, the Console link ----
 
 describe("what the pages say", () => {
-  it("marks every api.nyuchi.com address as planned until the API is enabled", async () => {
+  it("shows only addresses that answer today until the Maps API is enabled", async () => {
     const { text } = await get("/endpoints/");
-    expect(text).toContain("https://api.nyuchi.com/v1/maps");
-    expect(text).toContain("Available when the Maps API is enabled");
-    expect(text).toContain("planned, not live");
+    // api.nyuchi.com is named as planned, and is in no address or snippet.
+    expect(text).toContain("planned at api.nyuchi.com. It is not live yet");
+    expect(text).not.toContain("https://api.nyuchi.com");
+    expect(text).not.toContain("YOUR_KEY");
+    expect(text).toContain("https://maps.nyuchi.com/v1/styles/light.json");
+    expect(text).toContain("Any website may also show the embed page");
     // The origin addresses are listed, and called what they are: open to
     // any website, with the limit and what still needs approval.
     expect(text).toContain("https://maps.nyuchi.com/v1/tiles.json");
