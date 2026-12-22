@@ -20,8 +20,6 @@ pub enum Kind {
 pub struct MapQuery {
     pub style: Option<String>,
     pub lang: Option<String>,
-    pub center: Option<String>,
-    pub zoom: Option<String>,
 }
 
 /// Serve a file from the `ASSETS` binding with the dashboard's headers.
@@ -51,10 +49,9 @@ pub async fn serve(
         Kind::Embed => Some(policy::map_preloads(
             query.style.as_deref(),
             query.lang.as_deref(),
-            policy::embed_fonts(query.center.as_deref(), query.zoom.as_deref()),
         )),
         Kind::Page if path == "/explorer/" => {
-            Some(policy::map_preloads(None, query.lang.as_deref(), &[]))
+            Some(policy::map_preloads(None, query.lang.as_deref()))
         }
         _ => None,
     };
