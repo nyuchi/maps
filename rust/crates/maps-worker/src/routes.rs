@@ -677,6 +677,17 @@ impl App {
         edge: Option<&wasm_bindgen::JsValue>,
         fallback_key: &str,
     ) -> R<Response> {
+        let hit = if self.cfg.fallback_mode.as_deref() == Some("upstream") {
+            self.edge_hit(edge, fallback_key).await?
+        } else {
+            None
+        };
+        // The limit comes before the ledger: a refused request must not reach it.
+        if hit.is_none()
+            && let Some(limited) = self.check_rate_limit().await?
+        {
+            return Ok(limited);
+        }
         if regions::may_create_demand(&self.env, &self.cfg, &self.req).await {
             let (env, cfg) = (self.env.clone(), self.cfg.clone());
             let ip = self.header("CF-Connecting-IP");
@@ -686,13 +697,8 @@ impl App {
             );
             self.defer(regions::report_demand(env, cfg, cell_s, tile, ip));
         }
-        if self.cfg.fallback_mode.as_deref() == Some("upstream")
-            && let Some(hit) = self.edge_hit(edge, fallback_key).await?
-        {
+        if let Some(hit) = hit {
             return Ok(hit);
-        }
-        if let Some(limited) = self.check_rate_limit().await? {
-            return Ok(limited);
         }
         let upstream_url = state.manifest.upstream.as_ref().map(|(u, _)| u.as_str());
         if let Some(data) =

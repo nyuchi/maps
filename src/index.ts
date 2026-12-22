@@ -303,6 +303,15 @@ export function createApp(
     edge: Cache | null,
     fallbackKey: Request,
   ): Promise<Response> {
+    const hit =
+      c.env.FALLBACK_MODE === "upstream"
+        ? await fromEdge(c, edge, fallbackKey)
+        : null;
+    // The limit comes before the ledger: a refused request must not reach it.
+    if (!hit) {
+      const limited = await checkRateLimit(c);
+      if (limited) return limited;
+    }
     if (await mayCreateDemand(c.env, c.req.raw.headers)) {
       defer(
         c,
@@ -313,12 +322,7 @@ export function createApp(
         }),
       );
     }
-    if (c.env.FALLBACK_MODE === "upstream") {
-      const hit = await fromEdge(c, edge, fallbackKey);
-      if (hit) return hit;
-    }
-    const limited = await checkRateLimit(c);
-    if (limited) return limited;
+    if (hit) return hit;
 
     const up = await upstreamTile(c.env, state.manifest.upstream?.url, req);
     if (up) {

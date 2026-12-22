@@ -94,6 +94,20 @@ pub fn content_hash(text: &str) -> String {
     hex(&digest[..12])
 }
 
+/// What the per-client limits count (`src/clientkey.ts`): the address for
+/// IPv4, also when written as IPv6, and the /64 network for IPv6.
+#[must_use]
+pub fn client_key(ip: &str) -> String {
+    let Ok(v6) = ip.parse::<std::net::Ipv6Addr>() else {
+        return ip.to_string();
+    };
+    if let Some(v4) = v6.to_ipv4_mapped() {
+        return v4.to_string();
+    }
+    let [a, b, c, d, ..] = v6.segments();
+    format!("{a:x}:{b:x}:{c:x}:{d:x}::/64")
+}
+
 /// Lower-case hex.
 #[must_use]
 pub fn hex(bytes: &[u8]) -> String {
@@ -164,6 +178,21 @@ mod tests {
         assert!(etag_matches(Some("\"a\""), "W/\"a\""));
         assert!(!etag_matches(Some("\"b\""), "\"a\""));
         assert!(!etag_matches(None, "\"a\""));
+    }
+
+    #[test]
+    fn client_key_groups_ipv6_by_network() {
+        for (ip, key) in [
+            ("203.0.113.7", "203.0.113.7"),
+            ("::ffff:203.0.113.7", "203.0.113.7"),
+            ("2001:db8:1:2:3:4:5:6", "2001:db8:1:2::/64"),
+            ("2001:0DB8:0001:0002::1", "2001:db8:1:2::/64"),
+            ("2001:db8::1", "2001:db8:0:0::/64"),
+            ("2001:db8:1::4:5:6:7", "2001:db8:1:0::/64"),
+            ("::1", "0:0:0:0::/64"),
+        ] {
+            assert_eq!(client_key(ip), key);
+        }
     }
 
     #[test]
