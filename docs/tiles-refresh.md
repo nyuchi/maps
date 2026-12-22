@@ -32,10 +32,12 @@ or more Workflow steps that keep their bulk data in temporary objects under
    and keep every tile, at every zoom from 0 to 14, whose area overlaps a
    region polygon ([`cover.ts`](../src/refresh/cover.ts): Africa and South
    East Asia from [`scripts/extract-regions.geojson`](../scripts/extract-regions.geojson),
-   about 15.7 million tiles; or one z6 cell for a region build). Each kept tile
-   gets its offset in the new archive. The planet stores a repeated tile (open
-   sea, empty land) once and points every copy at it; the new archive does the
-   same.
+   about 15.7 million tiles; or one z6 cell for a region build). The refresh
+   also keeps the whole world from zoom 0 to 5 (1,365 tiles), so a map opened
+   outside both regions shows coasts, countries and large cities, not an empty
+   page. Each kept tile gets its offset in the new archive. The planet stores a
+   repeated tile (open sea, empty land) once and points every copy at it; the
+   new archive does the same.
 3. **Leaves and root**: write the new leaf directories (a few thousand entries
    each) and a root that fits in the first 16 KiB.
 4. **Copy**: stream header, root, metadata, tile data and leaf directories into
@@ -56,8 +58,9 @@ same writes. Temporary objects are removed at the end of the run, failed or not.
 2. Extract into `tiles/basemap/<build>-<run>.pmtiles`.
 3. Check it: MVT, gzip, zooms 0 to 14, clustered, bounds covering both
    regions, at least 4 GB and 80 to 125% of the live archive, and z0, z8 and
-   z14 tiles at ten places byte for byte equal to the build. The archive is
-   also opened with the reader the API serves with.
+   z14 tiles at ten places, and a z5 tile outside the regions, byte for byte
+   equal to the build. The archive is also opened with the reader the API serves
+   with.
 4. Load the new archive's busiest tiles into the shared cache (best effort, see
    ARCHITECTURE.md, "Storage"), then rewrite `tiles/current.json`, only if
    nobody changed it since step 1.

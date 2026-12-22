@@ -22,6 +22,7 @@ import {
   BUILDS_URL,
   MAX_ZOOM,
   TMP_PREFIX,
+  WORLD_ZOOM,
   buildUrl,
   checkArchive,
   nextPointer,
@@ -171,7 +172,10 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
     return this.pointer().write(doc, etag);
   }
 
-  /** Cut `rings` out of `build` into `outKey`; returns the new header. */
+  /**
+   * Cut `rings` out of `build` into `outKey`, with the whole world to zoom
+   * `worldTo` when given; returns the new header.
+   */
   private async extract(
     doStep: StepRunner,
     label: string,
@@ -180,7 +184,7 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
     rings: Ring[],
     tmp: string,
     outKey: string,
-    maxBytes?: number,
+    opts: { maxBytes?: number; worldTo?: number } = {},
   ): Promise<Header> {
     const store = this.store();
     const up = new HttpUpstream(buildUrl(build), etag);
@@ -200,12 +204,12 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
           outKey,
           info: { minZoom: 0, maxZoom: MAX_ZOOM, bounds, center },
         },
-        async () => cover(rings, MAX_ZOOM),
+        async () => cover(rings, MAX_ZOOM, opts.worldTo),
         {
           create: () => store.createUpload(outKey),
           complete: (id, parts) => store.completeUpload(outKey, id, parts),
         },
-        maxBytes,
+        opts.maxBytes,
       );
       return done.layout.header;
     } finally {
@@ -220,6 +224,7 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
     key: string,
     build: string,
     bounds: readonly [number, number, number, number],
+    worldTo?: number,
   ) {
     const bucket = this.env.MAPS_BUCKET;
     // The archive must open with the same reader the API serves it with.
@@ -234,7 +239,7 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
     const outHeader = readHeader(await readOut(0, 127));
     const srcHeader = readHeader(await read(0, 127));
     const out = [];
-    for (const t of sampleTiles(MAX_ZOOM, bounds)) {
+    for (const t of sampleTiles(MAX_ZOOM, bounds, worldTo)) {
       const id = tileId(t.z, t.x, t.y);
       const mine = await readTile(readOut, outHeader, id);
       const theirs = await readTile(read, srcHeader, id);
@@ -294,6 +299,7 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
       REGIONS,
       `${TMP_PREFIX}${run}/`,
       outKey,
+      { worldTo: WORLD_ZOOM },
     );
 
     const verdict = await doStep("check the new archive", async () => {
@@ -305,6 +311,7 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
         outKey,
         pick.build,
         bounds,
+        WORLD_ZOOM,
       );
       const problems = checkArchive({
         header,
@@ -460,7 +467,7 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
           ringsOfCell(claim.cell),
           `${TMP_PREFIX}${run}-${parsed.x}-${parsed.y}/`,
           key,
-          MAX_REGION_BYTES,
+          { maxBytes: MAX_REGION_BYTES },
         );
         const done = await doStep(
           `publish cell ${claim.cell}`,

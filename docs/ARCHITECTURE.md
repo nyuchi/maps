@@ -409,12 +409,13 @@ Updates are weekly and automatic, and run inside Cloudflare: the Workflow
 `nyuchi-maps-tiles` (class `TilesWorkflow`, [`src/refresh/`](../src/refresh/),
 details in [`docs/tiles-refresh.md`](tiles-refresh.md)) is part of this Worker
 and is scheduled from `wrangler.jsonc`. Every Monday at 03:40 UTC it cuts
-Africa and South East Asia out of the newest Protomaps daily build by HTTP
-range reads, writes the new archive straight into R2 through the bucket
-binding (`tiles/basemap/<build>-<run>.pmtiles`, no API keys), checks it (tile
-type, gzip, zooms, bounds covering both regions, size against the live archive,
-and z0, z8 and z14 tiles in ten cities byte for byte against the build), and
-only then rewrites the pointer `tiles/current.json`
+Africa and South East Asia, and the whole world at zooms 0 to 5, out of the
+newest Protomaps daily build by HTTP range reads, writes the new archive
+straight into R2 through the bucket binding
+(`tiles/basemap/<build>-<run>.pmtiles`, no API keys), checks it (tile type, gzip, zooms, bounds covering both regions, size against the live archive,
+and z0, z8 and z14 tiles in ten cities and a z5 tile outside the regions byte
+for byte against the build), and only then rewrites the pointer
+`tiles/current.json`
 ([`src/current.ts`](../src/current.ts)). It then fetches tiles through the
 Worker and puts the old pointer back if they do not come from the new archive.
 
