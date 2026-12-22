@@ -165,3 +165,38 @@ export function storeManifest(env: Env, objectKey: string, text: string): void {
     { "Content-Type": "application/json" },
   );
 }
+
+/** How long a pointer copy may be served while a newer one is fetched. */
+const POINTER_KEEP_SECONDS = 86_400;
+
+/**
+ * The live-archive pointer (src/current.ts) and its age, or null. Every tile
+ * needs the pointer before its cache lookup, so it is kept here as the
+ * manifest is: a stored "" means the bucket has no pointer object.
+ */
+export async function storedPointer(
+  env: Env,
+  objectKey: string,
+): Promise<StoredText | null> {
+  const cache = edgeCache(env);
+  if (!cache) return null;
+  const hit = await read(cache, keyFor(env, "pointer", { key: objectKey }));
+  if (!hit) return null;
+  const at = Number(hit.headers.get(STORED_AT));
+  return {
+    text: await hit.text(),
+    ageMs: Number.isFinite(at) && at > 0 ? Date.now() - at : Infinity,
+  };
+}
+
+export function storePointer(env: Env, objectKey: string, text: string): void {
+  const cache = edgeCache(env);
+  if (!cache) return;
+  store(
+    cache,
+    keyFor(env, "pointer", { key: objectKey }),
+    text,
+    POINTER_KEEP_SECONDS,
+    { "Content-Type": "application/json" },
+  );
+}

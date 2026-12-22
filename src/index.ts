@@ -14,6 +14,9 @@ import { StorageUnavailableError, guardedR2 } from "./breaker";
 import { attributionHtml } from "./credits";
 import { regionsOn } from "./regions/config";
 
+/** How long after a switch tiles cached from the previous archive warm the new one. */
+const WARM_WINDOW_MS = 3 * 86_400_000;
+
 /** Web Mercator limits: what a tile client may ask for anywhere. */
 const WORLD_BOUNDS: [number, number, number, number] = [
   -180, -85.0511, 180, 85.0511,
@@ -48,11 +51,13 @@ import {
   rebuild,
   responseInit,
 } from "./http";
+import type { Pointer } from "./current";
+import { background } from "./edgecache";
 import { checkRateLimit, rateLimit } from "./ratelimit";
 import {
   DEFAULT_SOURCE_ID,
   SOURCES,
-  sourceKey,
+  resolveSource,
   type SourceDef,
 } from "./sources";
 import { storedObject, storedTile } from "./storage/client";
@@ -136,7 +141,7 @@ export function createApp(
 
   /** TileJSON 3.0.0 for one source, carrying its credits. */
   async function tileJson(c: Ctx, def: SourceDef): Promise<Response> {
-    const key = sourceKey(c.env, def);
+    const { key } = await resolveSource(c.env, def);
     // `layers` is required by TileJSON 3.0.0 for vector tiles; it is read from
     // the archive's own metadata block.
     const { header, layers } = await describeArchive(c.env, key);
@@ -352,20 +357,26 @@ export function createApp(
     if (!req) return jsonError(400, "invalid_tile_coordinates");
 
     const edge = c.env.EDGE_CACHE === "off" ? null : caches.default;
+    // The live archive and its version: the pointer object's when there is
+    // one (src/current.ts), else TILES_KEY and TILES_VERSION.
+    const live = await resolveSource(c.env, def);
+    const { key, version } = live;
     // Key on origin + path + the archive version only: a query string must
-    // not bypass the cache, and bumping TILES_VERSION retires every cached
-    // tile of a replaced archive. Region tiles and fallback tiles add a
-    // segment (see docs/ondemand-regions.md), so each has its own entries.
+    // not bypass the cache, and switching the archive (a new pointer version,
+    // or a bumped TILES_VERSION) retires every cached tile of the old one.
+    // Region tiles and fallback tiles add a segment (see
+    // docs/ondemand-regions.md), so each has its own entries.
     const url = new URL(c.req.url);
     const keyFor = (suffix = ""): Request =>
       new Request(
-        `${url.origin}${url.pathname}?v=${encodeURIComponent(c.env.TILES_VERSION ?? "")}${suffix}`,
+        `${url.origin}${url.pathname}?v=${encodeURIComponent(version)}${suffix}`,
       );
     const primaryKey = keyFor();
     const hit = await fromEdge(c, edge, primaryKey);
     if (hit) return hit;
+    const warm = await fromPreviousVersion(c, edge, live, url, primaryKey, req);
+    if (warm) return warm;
 
-    const key = sourceKey(c.env, def);
     if (def.id !== DEFAULT_SOURCE_ID || !regionsOn(c.env)) {
       // Only a miss costs the origin anything, so only a miss is limited.
       const limited = await checkRateLimit(c);
@@ -409,6 +420,46 @@ export function createApp(
     const limited = await checkRateLimit(c);
     if (limited) return limited;
     return fromArchive(c, key, primaryKey, req, edge, "primary");
+  }
+
+  /**
+   * Just after the weekly refresh switches archives, every tile's cache key
+   * changes and the edge would start cold. For a few days after a switch, a
+   * miss under the new version is answered from the tile cached under the
+   * previous one (the archive that was live until the switch), and the new
+   * archive's tile is read and cached in the background, so the next request
+   * gets it. A rollback writes a pointer without `previous`, so tiles cached
+   * from a bad archive are never served this way.
+   */
+  async function fromPreviousVersion(
+    c: Ctx,
+    edge: Cache | null,
+    live: Pointer,
+    url: URL,
+    primaryKey: Request,
+    req: { z: number; x: number; y: number; ext: string },
+  ): Promise<Response | null> {
+    const prev = live.previous;
+    if (!edge || !prev || prev.version === live.version || !live.updated) {
+      return null;
+    }
+    const age = Date.now() - Date.parse(live.updated);
+    if (!(age >= 0 && age < WARM_WINDOW_MS)) return null;
+    const old = await fromEdge(
+      c,
+      edge,
+      new Request(
+        `${url.origin}${url.pathname}?v=${encodeURIComponent(prev.version)}`,
+      ),
+    );
+    if (!old) return null;
+    background(
+      fromArchive(c, live.key, primaryKey, req, edge).then((res) =>
+        res.body?.cancel(),
+      ),
+    );
+    old.headers.set("X-Tile-Cache", "previous");
+    return old;
   }
 
   function lookup(
@@ -568,3 +619,4 @@ export default createApp();
 
 // The Durable Object class must be a named export of the entry module.
 export { DemandLedger } from "./regions/ledger";
+export { TilesWorkflow } from "./refresh/workflow";

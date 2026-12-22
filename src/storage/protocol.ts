@@ -44,8 +44,13 @@ export const rangePath = (r: RangeRef): string =>
 
 export const objectPath = (key: string): string => `/object?${query({ key })}`;
 
-/** POST: fill the cache now, for example after the archive was replaced. */
+/**
+ * POST: fill the cache now. With a `key`, for that archive and not the live
+ * one: the refresh loads a new archive before it switches the map to it.
+ */
 export const PRELOAD_PATH = "/preload";
+export const preloadPath = (key: string): string =>
+  `${PRELOAD_PATH}?${query({ key })}`;
 
 /** The host is not part of the cache key; it only has to make a valid URL. */
 export const STORAGE_ORIGIN = "https://storage.internal";

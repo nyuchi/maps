@@ -19,6 +19,8 @@ pub struct Config {
     pub origin_auth_window_seconds: Option<String>,
     pub tiles_key: Option<String>,
     pub tiles_version: Option<String>,
+    /// `TILES_POINTER_KEY`: the live-archive pointer (default `tiles/current.json`).
+    pub tiles_pointer_key: Option<String>,
     pub ondemand_regions: Option<String>,
     pub builder_token: Option<String>,
     pub manifest_key: Option<String>,
@@ -93,6 +95,7 @@ impl Config {
             origin_auth_window_seconds: v("ORIGIN_AUTH_WINDOW_SECONDS"),
             tiles_key: v("TILES_KEY"),
             tiles_version: v("TILES_VERSION"),
+            tiles_pointer_key: v("TILES_POINTER_KEY"),
             ondemand_regions: v("ONDEMAND_REGIONS"),
             builder_token: v("BUILDER_TOKEN"),
             manifest_key: v("MANIFEST_KEY"),
@@ -140,6 +143,24 @@ impl Config {
             .as_deref()
             .filter(|k| !k.is_empty())
             .unwrap_or(DEFAULT_TILES_KEY)
+    }
+
+    /// The live-archive pointer's object key.
+    #[must_use]
+    pub fn tiles_pointer_key(&self) -> &str {
+        self.tiles_pointer_key
+            .as_deref()
+            .filter(|k| !k.is_empty())
+            .unwrap_or(maps_core::current::DEFAULT_POINTER_KEY)
+    }
+
+    /// The archive named by the vars (the pre-pointer behaviour).
+    #[must_use]
+    pub fn archive_from_vars(&self) -> maps_core::current::CurrentArchive {
+        maps_core::current::CurrentArchive {
+            key: self.tiles_key().to_string(),
+            version: self.tiles_version.clone().unwrap_or_default(),
+        }
     }
 
     /// The ledger is the TypeScript Worker's (see `ledger_backend`).

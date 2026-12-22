@@ -135,7 +135,7 @@ describe("the storage Worker", () => {
     );
     expect(await font.text()).toBe("glyphs");
     const manifest = await ask(objectPath("tiles/regions.json"), env);
-    expect(manifest.headers.get("Cache-Control")).toContain("max-age=30,");
+    expect(manifest.headers.get("Cache-Control")).toContain("max-age=20,");
     expect((await ask(objectPath("sprites/gone.json"), env)).status).toBe(404);
     expect((await ask(objectPath("private/notes.txt"), env)).status).toBe(400);
     expect((await ask(objectPath("tiles/../private"), env)).status).toBe(400);
@@ -317,7 +317,7 @@ describe("the public Worker with the storage Worker behind it", () => {
   });
 
   it("still counts and limits every miss before asking it", async () => {
-    const { binding, fetch } = always(async () => new Response("unused"));
+    const { binding, paths } = near(bucketWith("one", "e1"));
     const points: unknown[] = [];
     const env = makeEnv(bucketWith("own", "e1"), {
       STORAGE: binding,
@@ -331,7 +331,7 @@ describe("the public Worker with the storage Worker behind it", () => {
     });
     expect(res.status).toBe(429);
     expect(points).toHaveLength(1);
-    expect(fetch).not.toHaveBeenCalled();
+    expect(paths.filter((p) => p.startsWith("/tile/"))).toHaveLength(0);
   });
 });
 
@@ -395,6 +395,38 @@ describe("preloading", () => {
     const after = await run();
     expect(after.length).toBeGreaterThan(0);
     expect(after.every((p) => p.endsWith("etag=e2"))).toBe(true);
+  });
+
+  it("follows the live pointer, or loads the archive it is given", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const next = "tiles/basemap/20261220-run.pmtiles";
+    const later = "tiles/basemap/20261227-run.pmtiles";
+    const bucket = bucketWith("old", "e1")
+      .put(next, archive("next"), "e2")
+      .put(later, archive("later"), "e3")
+      .put(
+        "tiles/current.json",
+        JSON.stringify({ key: next, version: "20261220" }),
+        "p1",
+      );
+    const run = async (key?: string) => {
+      const paths: string[] = [];
+      await preload(
+        makeEnv(bucket),
+        async (path) => {
+          paths.push(path);
+          return new Response(null);
+        },
+        key,
+      );
+      return paths;
+    };
+    const tile = (key: string, etag: string) =>
+      tilePath({ key, etag, z: 0, x: 0, y: 0 });
+    const live = await run();
+    expect(live).toContain(tile(next, "e2"));
+    expect(live).toContain(objectPath("tiles/current.json"));
+    expect(await run(later)).toContain(tile(later, "e3"));
   });
 
   it("carries on when some calls fail", async () => {

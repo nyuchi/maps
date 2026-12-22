@@ -1,4 +1,5 @@
 import type { DemandLedger } from "./regions/ledger";
+import type { Params as TilesParams } from "./refresh/workflow";
 
 export interface Env {
   /** Static assets binding: the map page and its files (public/). */
@@ -23,10 +24,12 @@ export interface Env {
   ORIGIN_AUTH_KEYS?: string;
   /** Allowed clock skew and credential lifetime in seconds (5 to 300, 60). */
   ORIGIN_AUTH_WINDOW_SECONDS?: string;
-  /** Object key of the PMTiles archive in the bucket. */
+  /** Object key of the PMTiles archive; the fallback when there is no pointer. */
   TILES_KEY?: string;
-  /** Bump when the archive is replaced: part of the edge cache key. */
+  /** Edge cache key segment when there is no pointer; bump when the archive is replaced. */
   TILES_VERSION?: string;
+  /** Object key of the live-archive pointer (src/current.ts), written by the tiles Workflow. Default tiles/current.json. */
+  TILES_POINTER_KEY?: string;
   /** On-demand regions: "on" enables them; anything else leaves the Worker as it was. */
   ONDEMAND_REGIONS?: string;
   /** Demand ledger Durable Object (SQLite). */
@@ -62,6 +65,8 @@ export interface Env {
   BREAKER_WINDOW_SECONDS?: string;
   /** Seconds an open breaker fails calls at once before a trial. Default 15. */
   BREAKER_OPEN_SECONDS?: string;
+  /** The tiles Workflow (src/refresh): weekly refresh and region builds. */
+  TILES_WORKFLOW?: Workflow<TilesParams>;
   /** Set to "off" to skip the Cache API (tests). */
   EDGE_CACHE?: string;
 }

@@ -27,7 +27,8 @@
   // Fill the cache ahead of the first visitor (src/storage/preload.ts).
   "triggers": { "crons": ["17 */3 * * *"] },
 
-  // The archive to preload. Keep both in step with wrangler.jsonc.
+  // The archive to preload when the bucket has no tiles/current.json. Keep both
+  // in step with wrangler.jsonc.
   "vars": {
     "TILES_KEY": "tiles/nyuchi-maps.pmtiles",
     "TILES_VERSION": "2",

@@ -8,6 +8,7 @@ import {
   readRange,
 } from "../archive";
 import { guardedR2 } from "../breaker";
+import { currentArchiveNow, pointerKey } from "../current";
 import { logEvent, manifestKey } from "../regions/config";
 import type { Env } from "../types";
 import { preloadTiles } from "./preload";
@@ -43,11 +44,15 @@ const KEEP = "public, max-age=2592000, no-transform";
 /** The header read has no ETag in its key, so it is checked again soon. */
 const KEEP_HEADER =
   "public, max-age=300, stale-while-revalidate=86400, no-transform";
-/** The regions manifest changes when a region is published. */
-const KEEP_JSON = "public, max-age=30, stale-while-revalidate=60, no-transform";
+/**
+ * The regions manifest and the live-archive pointer change in place. The
+ * refresh waits three minutes after a switch (src/refresh/workflow.ts), so
+ * these must stay well under that.
+ */
+const KEEP_JSON = "public, max-age=20, stale-while-revalidate=20, no-transform";
 /** Glyphs and sprites change with a release at most. */
 const KEEP_ASSET = "public, max-age=86400, no-transform";
-const KEEP_ABSENT = "public, max-age=60";
+const KEEP_ABSENT = "public, max-age=30";
 const NO_STORE = "no-store";
 
 const MAX_RANGE_BYTES = 16 * 1024 * 1024;
@@ -169,10 +174,16 @@ type Ask = (path: string) => Promise<Response>;
  * cached already costs one lookup and no read, so this is safe to run often:
  * it fills the gaps a new archive, an expiry or a new place leaves.
  */
-export async function preload(env: Env, ask: Ask): Promise<void> {
-  const key = env.TILES_KEY || DEFAULT_TILES_KEY;
-  // Straight from the bucket: right after a replacement, a remembered header
-  // would send the whole run to the old archive's tiles.
+export async function preload(
+  env: Env,
+  ask: Ask,
+  archive?: string,
+): Promise<void> {
+  // Both straight from the bucket: right after a switch, a remembered pointer
+  // or header would send the whole run to the old archive's tiles.
+  const key =
+    archive ??
+    (await currentArchiveNow(env, env.TILES_KEY || DEFAULT_TILES_KEY)).key;
   const header = await openArchiveUncached(env, key).getHeader();
   const etag = header.etag;
   if (!etag) return;
@@ -190,6 +201,7 @@ export async function preload(env: Env, ask: Ask): Promise<void> {
       etag,
     }),
     objectPath(manifestKey(env)),
+    objectPath(pointerKey(env)),
     ...preloadTiles(header).map((t) => tilePath({ key, etag, ...t })),
   ];
   const seen: Record<string, number> = {};
@@ -223,15 +235,17 @@ function selfAsk(ctx: ExecutionContext): Ask {
 export default {
   async fetch(request, env, ctx): Promise<Response> {
     if (request.method === "GET") return handle(request, env);
-    if (
-      request.method === "POST" &&
-      new URL(request.url).pathname === PRELOAD_PATH
-    ) {
-      // Awaited: work after the response would be cut off at 30 seconds.
-      await preload(env, selfAsk(ctx));
-      return Response.json({ done: true });
+    const url = new URL(request.url);
+    if (request.method !== "POST" || url.pathname !== PRELOAD_PATH) {
+      return fail(404, "not_found");
     }
-    return fail(404, "not_found");
+    const key = url.searchParams.get("key") ?? undefined;
+    if (key !== undefined && !ARCHIVE_KEY.test(key)) {
+      return fail(400, "bad_request");
+    }
+    // Awaited: work after the response would be cut off at 30 seconds.
+    await preload(env, selfAsk(ctx), key);
+    return Response.json({ done: true });
   },
   async scheduled(_controller, env, ctx): Promise<void> {
     await preload(env, selfAsk(ctx));

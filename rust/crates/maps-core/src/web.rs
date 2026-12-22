@@ -3,12 +3,13 @@
 use regex_lite::Regex;
 use std::sync::LazyLock;
 
-/// Content-Security-Policy for the dashboard pages. Everything is same-origin;
-/// no inline script, no inline style, no eval, no third-party origin.
-pub const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-src 'self'; manifest-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+/// Content-Security-Policy for the dashboard pages. Everything is same-origin
+/// except the Cloudflare Web Analytics script, which Cloudflare adds to the
+/// pages itself; no inline script, no inline style, no eval.
+pub const CSP: &str = "default-src 'none'; script-src 'self' https://static.cloudflareinsights.com/beacon.min.js/; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-src 'self'; manifest-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /// Content-Security-Policy for `/embed/`: the dashboard's policy without
-/// `frame-src`, and any site may frame it (`frame-ancestors *`). The page is a
+/// `frame-src` and the analytics script, and any site may frame it (`frame-ancestors *`). The page is a
 /// read-only map with no forms or credentials, and its tiles are the open
 /// `/v1` routes under the same rate limit. Mirrors `EMBED_CSP` in `src/web.ts`.
 pub const EMBED_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; manifest-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors *";
@@ -63,6 +64,7 @@ mod tests {
         assert!(EMBED_CSP.ends_with("frame-ancestors *"), "{EMBED_CSP}");
         assert!(!EMBED_CSP.contains("frame-src"));
         assert!(!EMBED_CSP.contains("unsafe-"));
+        assert!(!EMBED_CSP.contains("http"));
     }
 
     #[test]
@@ -80,8 +82,12 @@ mod tests {
     }
 
     #[test]
-    fn csp_forbids_inline_and_third_parties() {
+    fn csp_forbids_inline_and_allows_only_the_analytics_script() {
         assert!(CSP.contains("default-src 'none'") && CSP.contains("frame-ancestors 'none'"));
-        assert!(!CSP.contains("unsafe-inline") && !CSP.contains("http"));
+        assert!(!CSP.contains("unsafe-inline"));
+        assert_eq!(CSP.matches("http").count(), 1);
+        assert!(
+            CSP.contains("script-src 'self' https://static.cloudflareinsights.com/beacon.min.js/;")
+        );
     }
 }

@@ -1,0 +1,566 @@
+import {
+  WorkflowEntrypoint,
+  type WorkflowEvent,
+  type WorkflowStep,
+} from "cloudflare:workers";
+import { NonRetryableError } from "cloudflare:workflows";
+import regionsText from "../../scripts/extract-regions.geojson";
+import { DEFAULT_TILES_KEY, openArchiveUncached } from "../archive";
+import { fromVars, pointerKey } from "../current";
+import { logEvent } from "../regions/config";
+import { ledgerStub } from "../regions/demand";
+import type { CompleteResult } from "../regions/ledger";
+import { cellBbox, parseCell } from "../regions/grid";
+import { STORAGE_ORIGIN, preloadPath } from "../storage/protocol";
+import type { Env } from "../types";
+import { bboxOf, bboxRing, cover, ringsOf, type Ring } from "./cover";
+import { readTile } from "./extract";
+import { HttpUpstream, R2Store } from "./io";
+import { readHeader, tileId, type Header } from "./pmtiles";
+import {
+  ARCHIVE_PREFIX,
+  BUILDS_URL,
+  GRACE_DAYS,
+  MAX_ZOOM,
+  TMP_PREFIX,
+  buildUrl,
+  checkArchive,
+  cleanupPlan,
+  nextPointer,
+  pickBuild,
+  rollbackPointer,
+  sampleTiles,
+  servesArchive,
+  type PointerDoc,
+} from "./policy";
+import { ExtractRefused, runExtract, type StepRunner } from "./run";
+
+/**
+ * One Workflow, two jobs (docs/tiles-refresh.md):
+ *
+ * - "refresh" (Mondays 03:40 UTC): cut Africa and South East Asia out of the
+ *   newest Protomaps planet build into a new archive in R2, check it, switch
+ *   tiles/current.json to it, check the live API serves it, and switch back
+ *   on any failure.
+ * - "regions" (when demand queues a cell, and every 30 minutes as a
+ *   backstop): build the queued z6 cells the same way and publish each
+ *   through the demand ledger, which writes tiles/regions.json.
+ *
+ * Also "dry-run" (cut one small area to a temporary object, compare every
+ * sample with the build, delete it, switch nothing) and "rollback" (point
+ * back at the previous archive). Start either from the dashboard or with
+ * `wrangler workflows trigger nyuchi-maps-tiles '{"mode":"dry-run"}'`.
+ */
+
+export type Mode = "refresh" | "regions" | "dry-run" | "rollback";
+
+export interface Params {
+  mode?: Mode;
+  /** Take this build (YYYYMMDD) instead of the newest. */
+  build?: string;
+  /** Refresh even when the live archive already has the newest build. */
+  force?: boolean;
+}
+
+export const REFRESH_CRON = "40 3 * * 1";
+export const REGIONS_CRON = "*/30 * * * *";
+
+/** Region archives larger than this are refused (a land-heavy cell is ~100 MB). */
+const MAX_REGION_BYTES = 1024 ** 3;
+/** Smallest believable Africa + South East Asia archive. */
+const MIN_REFRESH_BYTES = 4e9;
+/** Cells built per regions run. */
+const CELLS_PER_RUN = 3;
+/** Where a dry run cuts: the z6 cell around Harare. */
+const DRY_RUN_CELL = "6/37/35";
+
+const STEP = {
+  retries: {
+    limit: 5,
+    delay: "30 seconds" as const,
+    backoff: "exponential" as const,
+  },
+  timeout: "15 minutes" as const,
+};
+
+const REGIONS = ringsOf(JSON.parse(regionsText));
+
+const ringsOfCell = (cell: string): Ring[] => [
+  bboxRing(cellBbox(parseCell(cell)!)),
+];
+
+const runId = (instanceId: string): string =>
+  instanceId.replace(/[^A-Za-z0-9]/g, "").slice(0, 12) || "run";
+
+export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
+  async run(
+    event: WorkflowEvent<Params>,
+    step: WorkflowStep,
+  ): Promise<unknown> {
+    const params = event.payload ?? {};
+    const cron = (event as { schedule?: { cron?: string } }).schedule?.cron;
+    const mode: Mode =
+      params.mode ?? (cron === REGIONS_CRON ? "regions" : "refresh");
+    const run = runId(event.instanceId);
+    // step.do wants a serializable return type; every step here returns
+    // plain JSON (or nothing), which run.ts keeps to.
+    const stepDo = step.do.bind(step) as unknown as (
+      name: string,
+      config: typeof STEP,
+      fn: () => Promise<unknown>,
+    ) => Promise<unknown>;
+    const doStep: StepRunner = (name, fn) =>
+      stepDo(name, STEP, fn) as Promise<never>;
+    try {
+      const result =
+        mode === "refresh"
+          ? await this.refresh(doStep, step, run, params)
+          : mode === "regions"
+            ? await this.regions(doStep, run)
+            : mode === "dry-run"
+              ? await this.dryRun(doStep, run)
+              : await this.rollback(doStep);
+      logEvent("maps.refresh", { mode, run, result: "ok", ...result });
+      return result;
+    } catch (err) {
+      // One line Workers Observability can alert on.
+      logEvent("maps.refresh", {
+        mode,
+        run,
+        result: "failed",
+        error: String(err).slice(0, 500),
+      });
+      throw err;
+    }
+  }
+
+  private store(): R2Store {
+    return new R2Store(this.env.MAPS_BUCKET);
+  }
+
+  /** The pointer as stored (with its rollback fields), and its ETag. */
+  private async readPointer(): Promise<{
+    doc: PointerDoc | null;
+    etag: string | null;
+  }> {
+    const object = await this.env.MAPS_BUCKET.get(pointerKey(this.env));
+    if (!object) return { doc: null, etag: null };
+    try {
+      const doc = JSON.parse(
+        await (object as R2ObjectBody).text(),
+      ) as PointerDoc;
+      return { doc, etag: object.etag };
+    } catch {
+      return { doc: null, etag: object.etag };
+    }
+  }
+
+  private async writePointer(
+    doc: PointerDoc,
+    etag: string | null,
+  ): Promise<void> {
+    const put = await this.env.MAPS_BUCKET.put(
+      pointerKey(this.env),
+      JSON.stringify(doc, null, 2),
+      {
+        httpMetadata: {
+          contentType: "application/json",
+          cacheControl: "no-store",
+        },
+        onlyIf: etag ? { etagMatches: etag } : { etagDoesNotMatch: "*" },
+      },
+    );
+    if (!put)
+      throw new NonRetryableError("the pointer changed while the refresh ran");
+  }
+
+  /** Cut `rings` out of `build` into `outKey`; returns the new header. */
+  private async extract(
+    doStep: StepRunner,
+    label: string,
+    build: string,
+    etag: string | null,
+    rings: Ring[],
+    tmp: string,
+    outKey: string,
+    maxBytes?: number,
+  ): Promise<Header> {
+    const store = this.store();
+    const up = new HttpUpstream(buildUrl(build), etag);
+    const bounds = bboxOf(rings);
+    const center: [number, number, number] = [
+      (bounds[0] + bounds[2]) / 2,
+      (bounds[1] + bounds[3]) / 2,
+      Math.min(MAX_ZOOM, 4),
+    ];
+    try {
+      const done = await runExtract(
+        doStep,
+        { up, store },
+        {
+          label,
+          tmp,
+          outKey,
+          info: { minZoom: 0, maxZoom: MAX_ZOOM, bounds, center },
+        },
+        async () => cover(rings, MAX_ZOOM),
+        {
+          create: () => store.createUpload(outKey),
+          complete: (id, parts) => store.completeUpload(outKey, id, parts),
+        },
+        maxBytes,
+      );
+      return done.layout.header;
+    } finally {
+      await doStep(`${label}: remove temporary objects`, async () => {
+        await store.deleteAll((await store.list(tmp)).map((o) => o.key));
+      });
+    }
+  }
+
+  /** Compare sample tiles of `key` with the build; also opens it with the serving reader. */
+  private async samples(
+    key: string,
+    build: string,
+    bounds: readonly [number, number, number, number],
+  ) {
+    const bucket = this.env.MAPS_BUCKET;
+    // The archive must open with the same reader the API serves it with.
+    await openArchiveUncached(this.env, key).getHeader();
+    const readOut = async (o: number, l: number): Promise<Uint8Array> => {
+      const obj = await bucket.get(key, { range: { offset: o, length: l } });
+      if (!obj) throw new Error(`${key} is missing`);
+      return new Uint8Array(await (obj as R2ObjectBody).arrayBuffer());
+    };
+    const up = new HttpUpstream(buildUrl(build), null);
+    const read = (o: number, l: number) => up.read(o, l);
+    const outHeader = readHeader(await readOut(0, 127));
+    const srcHeader = readHeader(await read(0, 127));
+    const out = [];
+    for (const t of sampleTiles(MAX_ZOOM, bounds)) {
+      const id = tileId(t.z, t.x, t.y);
+      const mine = await readTile(readOut, outHeader, id);
+      const theirs = await readTile(read, srcHeader, id);
+      out.push({
+        ...t,
+        found: mine !== null || theirs === null,
+        same:
+          (mine === null && theirs === null) ||
+          (!!mine && !!theirs && equal(mine, theirs)),
+      });
+    }
+    return { header: outHeader, samples: out };
+  }
+
+  // ---- refresh ------------------------------------------------------------------
+
+  private async refresh(
+    doStep: StepRunner,
+    step: WorkflowStep,
+    run: string,
+    params: Params,
+  ): Promise<Record<string, unknown>> {
+    const env = this.env;
+    const choice = await doStep("choose a build", async () => {
+      const { doc, etag } = await this.readPointer();
+      const res = await fetch(BUILDS_URL);
+      if (!res.ok) throw new Error(`builds list answered ${res.status}`);
+      const pick = pickBuild(await res.json(), {
+        currentBuild: doc?.build,
+        skipThrough: doc?.skip_through,
+        requested: params.build,
+        force: params.force,
+      });
+      return { pick, current: doc, pointerEtag: etag };
+    });
+    const pick = choice.pick;
+    if (pick.action === "skip") return { skipped: pick.reason };
+    if (pick.action === "fail") throw new NonRetryableError(pick.reason);
+
+    const source = await doStep("check the build", async () => {
+      const res = await fetch(buildUrl(pick.build), { method: "HEAD" });
+      if (!res.ok)
+        throw new Error(`build ${pick.build} answered ${res.status}`);
+      return {
+        etag: res.headers.get("ETag"),
+        bytes: Number(res.headers.get("Content-Length")) || 0,
+      };
+    });
+
+    const outKey = `${ARCHIVE_PREFIX}${pick.build}-${run}.pmtiles`;
+    const bounds = bboxOf(REGIONS);
+    await this.extract(
+      doStep,
+      "refresh",
+      pick.build,
+      source.etag,
+      REGIONS,
+      `${TMP_PREFIX}${run}/`,
+      outKey,
+    );
+
+    const verdict = await doStep("check the new archive", async () => {
+      const head = await env.MAPS_BUCKET.head(outKey);
+      if (!head) throw new Error(`${outKey} is missing`);
+      const live = choice.current ?? fromVars(env, DEFAULT_TILES_KEY);
+      const liveHead = await env.MAPS_BUCKET.head(live.key);
+      const { header, samples } = await this.samples(
+        outKey,
+        pick.build,
+        bounds,
+      );
+      const problems = checkArchive({
+        header,
+        bytes: head.size,
+        previousBytes: liveHead?.size ?? 0,
+        maxZoom: MAX_ZOOM,
+        bounds,
+        samples,
+        minBytes: MIN_REFRESH_BYTES,
+      });
+      return { problems, bytes: head.size, etag: head.etag };
+    });
+    if (verdict.problems.length > 0) {
+      throw new NonRetryableError(
+        `new archive failed its checks: ${verdict.problems.join("; ")}`,
+      );
+    }
+
+    // Before the switch, so nobody meets an empty cache. Best effort: the
+    // storage Worker's own schedule does the same within three hours.
+    await doStep("load the busy places of the new archive", async () => {
+      try {
+        const res = await env.STORAGE?.fetch(
+          `${STORAGE_ORIGIN}${preloadPath(outKey)}`,
+          { method: "POST" },
+        );
+        await res?.body?.cancel();
+        return { status: res?.status ?? 0 };
+      } catch (err) {
+        return { status: 0, error: String(err).slice(0, 200) };
+      }
+    });
+
+    const pointer = await doStep("switch the live archive", async () => {
+      const doc = nextPointer({
+        build: pick.build,
+        run,
+        key: outKey,
+        bytes: verdict.bytes,
+        schema: pick.version,
+        now: new Date().toISOString(),
+        current: choice.current,
+        fallback: fromVars(env, DEFAULT_TILES_KEY),
+      });
+      await this.writePointer(doc, choice.pointerEtag);
+      return doc;
+    });
+
+    // Every data centre and isolate picks the switch up within about two
+    // minutes of its next request (src/current.ts).
+    await step.sleep("let the switch reach every data centre", "3 minutes");
+
+    const smoke = await doStep("check the API serves it", async () => {
+      const { default: app } = await import("../index");
+      const base = (env.PUBLIC_BASE_URL || "https://maps.nyuchi.com").replace(
+        /\/$/,
+        "",
+      );
+      const failures: string[] = [];
+      for (const t of sampleTiles(MAX_ZOOM, bounds).slice(0, 7)) {
+        const res = await app.fetch(
+          new Request(`${base}/v1/tiles/${t.z}/${t.x}/${t.y}.mvt`),
+          {
+            ...env,
+            EDGE_CACHE: "off",
+            ORIGIN_AUTH: "off",
+            RATE_LIMITER: undefined,
+          },
+          {
+            waitUntil: () => {},
+            passThroughOnException: () => {},
+            props: {},
+          } as unknown as ExecutionContext,
+        );
+        await res.body?.cancel();
+        if (res.status !== 200 && res.status !== 204)
+          failures.push(`${t.name} z${t.z}: ${res.status}`);
+        else if (
+          res.status === 200 &&
+          !servesArchive(res.headers.get("ETag"), verdict.etag)
+        ) {
+          failures.push(`${t.name} z${t.z}: served from another archive`);
+        }
+      }
+      return failures;
+    });
+    if (smoke.length > 0) {
+      await doStep("switch back", async () => {
+        const { doc, etag } = await this.readPointer();
+        if (doc?.key !== outKey) return;
+        const back = rollbackPointer(doc, new Date().toISOString());
+        if (back) await this.writePointer(back, etag);
+      });
+      throw new NonRetryableError(
+        `the API did not serve the new archive, switched back: ${smoke.join("; ")}`,
+      );
+    }
+
+    const removed = await doStep("remove old archives", async () => {
+      const store = this.store();
+      const keys = cleanupPlan(await store.list(ARCHIVE_PREFIX), {
+        current: pointer,
+        nowMs: Date.now(),
+        graceDays: GRACE_DAYS,
+      });
+      await store.deleteAll(keys);
+      return keys;
+    });
+    return {
+      build: pick.build,
+      key: outKey,
+      bytes: verdict.bytes,
+      removed: removed.length,
+    };
+  }
+
+  // ---- regions --------------------------------------------------------------------
+
+  private async regions(
+    doStep: StepRunner,
+    run: string,
+  ): Promise<Record<string, unknown>> {
+    if (this.env.ONDEMAND_REGIONS !== "on" || !this.env.DEMAND)
+      return { skipped: "regions are off" };
+    const queued = await doStep("look for queued cells", async () => {
+      const s = await ledgerStub(this.env).state();
+      return s.pending;
+    });
+    if (queued === 0) return { skipped: "no cells queued" };
+    const build = await doStep("choose a build", async () => {
+      const res = await fetch(BUILDS_URL);
+      if (!res.ok) throw new Error(`builds list answered ${res.status}`);
+      const pick = pickBuild(await res.json(), { force: true });
+      if (pick.action !== "refresh") throw new NonRetryableError(pick.reason);
+      const head = await fetch(buildUrl(pick.build), { method: "HEAD" });
+      if (!head.ok)
+        throw new Error(`build ${pick.build} answered ${head.status}`);
+      return { build: pick.build, etag: head.headers.get("ETag") };
+    });
+    const built: string[] = [];
+    for (let i = 0; i < CELLS_PER_RUN; i++) {
+      const claim = await doStep(`claim cell ${i}`, () =>
+        ledgerStub(this.env).claim(6 * 3600),
+      );
+      if (!claim) break;
+      const parsed = parseCell(claim.cell)!;
+      const key = `tiles/regions/6-${parsed.x}-${parsed.y}-${build.build}.pmtiles`;
+      try {
+        await this.extract(
+          doStep,
+          `cell ${claim.cell}`,
+          build.build,
+          build.etag,
+          ringsOfCell(claim.cell),
+          `${TMP_PREFIX}${run}-${parsed.x}-${parsed.y}/`,
+          key,
+          MAX_REGION_BYTES,
+        );
+        const done = await doStep(
+          `publish cell ${claim.cell}`,
+          async (): Promise<{ ok: boolean; error?: string }> => {
+            const r = (await ledgerStub(this.env).complete({
+              lease: claim.lease,
+              cell: claim.cell,
+              key,
+              build: build.build,
+              upstream_url: buildUrl(build.build),
+            })) as CompleteResult;
+            return r.ok ? { ok: true } : { ok: false, error: r.error };
+          },
+        );
+        if (!done.ok)
+          throw new NonRetryableError(done.error ?? "not published");
+        built.push(claim.cell);
+      } catch (err) {
+        await doStep(`give back cell ${claim.cell}`, () =>
+          ledgerStub(this.env).fail({
+            lease: claim.lease,
+            cell: claim.cell,
+            error: String(err).slice(0, 300),
+            permanent:
+              err instanceof NonRetryableError || err instanceof ExtractRefused,
+          }),
+        );
+      }
+    }
+    return { build: build.build, built };
+  }
+
+  // ---- dry run and rollback -------------------------------------------------------------
+
+  private async dryRun(
+    doStep: StepRunner,
+    run: string,
+  ): Promise<Record<string, unknown>> {
+    const build = await doStep("choose a build", async () => {
+      const res = await fetch(BUILDS_URL);
+      if (!res.ok) throw new Error(`builds list answered ${res.status}`);
+      const pick = pickBuild(await res.json(), { force: true });
+      if (pick.action !== "refresh") throw new NonRetryableError(pick.reason);
+      return pick.build;
+    });
+    const rings = ringsOfCell(DRY_RUN_CELL);
+    const key = `${TMP_PREFIX}dry-${run}.pmtiles`;
+    try {
+      const header = await this.extract(
+        doStep,
+        "dry run",
+        build,
+        null,
+        rings,
+        `${TMP_PREFIX}${run}/`,
+        key,
+      );
+      const report = await doStep("compare with the build", async () => {
+        const { samples } = await this.samples(key, build, bboxOf(rings));
+        const head = await this.env.MAPS_BUCKET.head(key);
+        return { samples, bytes: head?.size ?? 0 };
+      });
+      const bad = report.samples.filter((s) => !s.found || !s.same);
+      if (bad.length > 0) {
+        throw new NonRetryableError(
+          `dry run: ${bad.length} sample tiles differ from the build`,
+        );
+      }
+      return {
+        build,
+        cell: DRY_RUN_CELL,
+        bytes: report.bytes,
+        tiles: header.numAddressedTiles,
+        samples: report.samples.length,
+      };
+    } finally {
+      await doStep("remove the dry-run archive", () =>
+        this.env.MAPS_BUCKET.delete(key),
+      );
+    }
+  }
+
+  private async rollback(doStep: StepRunner): Promise<Record<string, unknown>> {
+    return doStep("switch back", async () => {
+      const { doc, etag } = await this.readPointer();
+      const back = rollbackPointer(doc, new Date().toISOString());
+      if (!back)
+        throw new NonRetryableError("no previous archive to switch back to");
+      await this.writePointer(back, etag);
+      return { key: back.key, version: back.version };
+    });
+  }
+}
+
+function equal(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
