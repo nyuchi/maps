@@ -31,7 +31,7 @@ import {
  * binding, and two settings in wrangler.storage.jsonc do the work:
  *
  * - `cache`: Cloudflare keeps its answers in front of it, in the caller's data
- *   centre and in an upper tier that all data centres share. One visitor's
+ *   centre and in an upper tier that its region shares. One visitor's
  *   miss therefore helps visitors everywhere, and a hit never runs this code.
  * - `placement`: on a miss it runs beside the bucket, so the header, directory
  *   and tile reads are local and the caller pays for one trip, not one each.

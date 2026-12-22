@@ -85,7 +85,8 @@ for that more than once, so a second Worker, `nyuchi-maps-storage`
 It has no public address: only the `STORAGE` service binding reaches it.
 
 - **Shared cache.** Workers Cache sits in front of it: the caller's data centre,
-  then an upper tier all data centres share. The Cache API the public Worker
+  then an upper tier its whole region shares (there is
+  one per part of the world, not one for all). The Cache API the public Worker
   uses is per data centre, so without this a tile read for Johannesburg did
   nothing for Harare.
 - **Placement.** On a miss it runs in the Netherlands, beside the bucket. The
@@ -121,7 +122,9 @@ asks itself, through its own cache, for every tile of the live archive down to
 zoom 5, the places people open most down to street level, and the region's large
 cities down to zoom 12 (`src/storage/places.ts`). What is cached already costs a
 lookup and no read. The weekly refresh asks for the same tiles of the new archive
-(`POST /preload?key=`) before it switches the map to it.
+(`POST /preload?key=`) before it switches the map to it. A run fills the region
+it happens to run in, which Cloudflare chooses: on 22 December 2026 that was
+Singapore, and other regions saw no benefit.
 
 **Cost.** Each call to the storage Worker is billed as a Worker request, a cache
 hit included, but a hit uses no CPU time. Only the public Worker's own misses
@@ -234,10 +237,10 @@ A first visit downloads mostly MapLibre, so two things keep it short. The build
 writes the large files a second time as `<name>.br`, compressed as hard as Brotli
 can, and `siteAsset` (`src/web.ts`) sends that copy to clients that take Brotli:
 a fifth smaller than what Cloudflare compresses on the fly. And `/explorer/` and
-`/embed/` carry a `Link: rel=preload` header (`mapPreloads`) naming what the map
-asks for once its script runs (TileJSON, style, icons, worker, and an embed's fonts), so none of it
-waits for the script. The worker's address there must match the pinned MapLibre; a
-test checks it.
+`/embed/` carry a `Link: rel=preload` header (`mapPreloads`) for the TileJSON and
+the style, which would otherwise wait for MapLibre's script. Nothing heavier
+belongs there: icons, fonts and the worker script delayed the script itself, and
+the map with it.
 
 ## Tile sources
 

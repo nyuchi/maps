@@ -18,7 +18,7 @@ import {
 
 /**
  * Reads through the storage Worker: one trip to a Worker that runs beside the
- * bucket, with a cache in front of it that every data centre shares.
+ * bucket, with a cache in front of it that the data centres of a region share.
  *
  * It is a shortcut, never a dependency. Every function here answers null when
  * there is no STORAGE binding, the call fails or is slow, or its breaker is

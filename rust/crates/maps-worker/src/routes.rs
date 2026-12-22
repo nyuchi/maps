@@ -161,8 +161,6 @@ impl App {
         MapQuery {
             style: first("style"),
             lang: first("lang"),
-            center: first("center"),
-            zoom: first("zoom"),
         }
     }
 

@@ -88,61 +88,29 @@ const IMMUTABLE =
 
 type Ctx = Context<AppEnv>;
 
-/** The worker script MapLibre starts, at the exact address it asks for. */
-export const MAPLIBRE_WORKER =
-  "/assets/vendor/maplibre-gl/6.19.0/maplibre-gl-worker.mjs?v=6.19.0";
-
 /**
- * The label fonts an embed will need at once: all three from town level down,
- * one when it opens on whole countries. Same defaults as embed.js.
+ * `Link` header of the two pages that open straight on a map: the TileJSON and
+ * the style, which MapLibre asks for only once its own script has run. In a
+ * header and not in the HTML because the address decides the style. `media`
+ * picks light or dark as the page does when nothing else says.
+ *
+ * Only these two, a few kilobytes. The icons, fonts and worker script were tried
+ * here too: on a phone they took bandwidth from MapLibre's own script, and the
+ * map was drawn later than with no header at all.
  */
-export function embedFonts(
-  center: string | null,
-  zoomText: string | null,
-): string[] {
-  const zoom = zoomText?.trim() ? Number(zoomText) : center ? 11 : 0;
-  return zoom >= 6 ? ["Regular", "Medium", "Italic"] : ["Italic"];
-}
-
-/**
- * `Link` header of the two pages that open straight on a map: what MapLibre
- * will ask for once it runs. Its own script takes seconds on a phone, and
- * without this the style, the TileJSON, the icons and the worker each wait for
- * it in turn. In a header and not in the HTML because the address decides the
- * style. `media` picks light or dark as the page does when nothing else says,
- * and the sharp icons only for the screens that use them.
- */
-export function mapPreloads(
-  style: string | null,
-  lang: string | null,
-  fonts: string[] = [],
-): string {
+export function mapPreloads(style: string | null, lang: string | null): string {
   const only = style === "light" || style === "dark" ? style : null;
   const validLang = lang ? parseLang(lang) : null;
   const query = validLang ? `?lang=${validLang}` : "";
-  const preload = (href: string, media: string[] = [], low = false) =>
-    [
-      `<${href}>`,
-      "rel=preload",
-      "as=fetch",
-      "crossorigin",
-      ...(media.length ? [`media="${media.join(" and ")}"`] : []),
-      ...(low ? ["fetchpriority=low"] : []),
-    ].join("; ");
-  const sharp = "(min-resolution: 1.01dppx)";
+  const preload = (href: string, media = "") =>
+    `<${href}>; rel=preload; as=fetch; crossorigin${media}`;
   return [
     preload("/v1/tiles.json"),
-    ...(only ? [only] : ["light", "dark"]).flatMap((name) => {
-      const media = only ? [] : [`(prefers-color-scheme: ${name})`];
-      return [
-        preload(`/v1/styles/${name}.json${query}`, media),
-        preload(`/v1/sprites/${name}@2x.json`, [...media, sharp], true),
-        preload(`/v1/sprites/${name}@2x.png`, [...media, sharp], true),
-      ];
-    }),
-    preload(MAPLIBRE_WORKER, [], true),
-    ...fonts.map((f) =>
-      preload(`/v1/fonts/Noto%20Sans%20${f}/0-255.pbf`, [], true),
+    ...(only ? [only] : ["light", "dark"]).map((name) =>
+      preload(
+        `/v1/styles/${name}.json${query}`,
+        only ? "" : `; media="(prefers-color-scheme: ${name})"`,
+      ),
     ),
   ].join(", ");
 }
@@ -190,7 +158,6 @@ export function embedPage(c: Ctx): Promise<Response> {
     Link: mapPreloads(
       c.req.query("style") ?? null,
       c.req.query("lang") ?? null,
-      embedFonts(c.req.query("center") ?? null, c.req.query("zoom") ?? null),
     ),
     "Content-Security-Policy": EMBED_CSP,
     "Referrer-Policy": "no-referrer",
