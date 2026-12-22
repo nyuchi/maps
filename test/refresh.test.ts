@@ -454,6 +454,15 @@ describe("region builds start on demand", () => {
       } as unknown as Workflow,
     });
     await expect(startRegionBuild(failing, "6/37/35")).resolves.toBeUndefined();
+    const switchedOff: unknown[] = [];
+    const off = makeEnv(new StubBucket(), {
+      REGION_BUILD_ON_DEMAND: "off",
+      TILES_WORKFLOW: {
+        create: async (o: unknown) => void switchedOff.push(o),
+      } as unknown as Workflow,
+    });
+    await startRegionBuild(off, "6/37/35");
+    expect(switchedOff).toHaveLength(0);
   });
 });
 

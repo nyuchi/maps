@@ -100,7 +100,7 @@ export async function reportDemand(
  * most. Never throws.
  */
 export async function startRegionBuild(env: Env, cell: string): Promise<void> {
-  if (!env.TILES_WORKFLOW) return;
+  if (!env.TILES_WORKFLOW || env.REGION_BUILD_ON_DEMAND === "off") return;
   const minute = new Date().toISOString().slice(0, 16).replace(/\D/g, "");
   try {
     await env.TILES_WORKFLOW.create({
