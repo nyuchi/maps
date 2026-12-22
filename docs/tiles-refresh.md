@@ -118,6 +118,15 @@ its retries.
 ## Limits that matter
 
 Workers Paid is assumed: the Free plan's 1,024 steps and 10 ms of CPU would
-not carry a 7.8 GB extract. A weekly run is about 150 to 300 steps, each well
-under the default 30 seconds of CPU and 128 MB of memory, and a few thousand
-subrequests in all.
+not carry a 7.8 GB extract. A weekly run is about 200 to 300 steps, each well
+under the default 30 seconds of CPU, and a few thousand subrequests in all.
+
+Memory is the tight one: a Worker has 128 MB. The full extract keeps about 8 to
+10 million directory entries (32 bytes each in a list, more as objects), so no
+step may hold them all. `entriesPerChunk` ends a walk step at the first leaf
+that reaches it, `entriesPerLeafStep` bounds the leaves steps, and
+`walkBytesPerStep` bounds what one read brings in; all three are in
+`DEFAULT_LIMITS` in `src/refresh/extract.ts`. Run over a made-up planet of 8.5
+million entries, no step peaks above about 80 MB, garbage included. A dry run of
+one city is too small to show a problem here: raise a limit only after a
+full-size measurement.

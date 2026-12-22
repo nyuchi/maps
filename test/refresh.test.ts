@@ -9,7 +9,14 @@ import {
   overlaps,
   ringsOf,
 } from "../src/refresh/cover";
-import { readTile, type Limits } from "../src/refresh/extract";
+import {
+  plan,
+  readTile,
+  startWalk,
+  totalEntries,
+  walk,
+  type Limits,
+} from "../src/refresh/extract";
 import {
   deserializeDirectory,
   readHeader,
@@ -317,6 +324,54 @@ describe("extract", { timeout: 120_000 }, () => {
     );
     const south = await call("/v1/tiles/7/100/100.mvt", makeEnv(bucket));
     expect(south.status).toBe(204);
+  });
+
+  it("stops a walk step at its entry limit, however many leaves one read brings", async () => {
+    // Distinct tiles, so no two entries merge. A single read fetches every
+    // leaf at once: only the entry limit can end a step.
+    const tiles = new Map<number, Uint8Array>();
+    for (let x = 0; x < 64; x++)
+      for (let y = 0; y < 64; y++)
+        tiles.set(tileId(6, x, y), new Uint8Array([x, y, 6]));
+    const leafSize = 64;
+    const src = await buildArchive(tiles, { leafSize, maxZoom: 6 });
+    const up = new MemUpstream(src);
+    const store = new MemStore();
+    const world = cover([bboxRing([-179.9, -85, 179.9, 85])], 6);
+    const p = await plan(up, store, "tmp/", world);
+    expect(p.rootEntries).toBe(64);
+    const limits: Limits = {
+      ...TINY,
+      walkBytesPerStep: 1 << 20,
+      entriesPerChunk: 500,
+    };
+    let w = startWalk();
+    for (let steps = 0; !w.done; steps++) {
+      expect(steps).toBeLessThan(20);
+      w = await walk(up, store, p, w, limits);
+      expect(w.chunks.at(-1)!.entries).toBeLessThan(500 + leafSize);
+    }
+    expect(totalEntries(w)).toBe(tiles.size);
+    expect(w.chunks.length).toBe(8);
+  });
+
+  it("carries more copied ranges between steps than one call can take", async () => {
+    const src = await buildArchive(world(), { leafSize: 16, maxZoom: MZ });
+    const up = new MemUpstream(src);
+    const store = new MemStore();
+    const p = await plan(up, store, "tmp/", cover([bboxRing([0, 0, 9, 9])], 2));
+    const n = 200_000;
+    const ranges = new Float64Array(2 + n * 3);
+    ranges[0] = n;
+    for (let i = 0; i < n; i++) ranges.set([i * 10, i * 5, 5], 2 + i * 3);
+    await store.put("tmp/ranges-0.bin", new Uint8Array(ranges.buffer));
+    const w = await walk(up, store, p, {
+      ...startWalk(),
+      rootIndex: p.rootEntries,
+    });
+    expect(w.done).toBe(true);
+    const saved = (await store.get("tmp/ranges-1.bin"))!;
+    expect(saved.length).toBe(ranges.byteLength);
   });
 
   it("refuses a region over its size limit, before anything is uploaded", async () => {

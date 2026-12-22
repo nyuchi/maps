@@ -66,7 +66,11 @@ export interface Limits {
   partsPerStep: number;
   /** Leaf-directory bytes read per walk step. */
   walkBytesPerStep: number;
-  /** Entries kept per walk step (one temporary chunk). */
+  /**
+   * Entries kept per walk step (one temporary chunk): the step stops at the
+   * first leaf that reaches it. This is what bounds a walk step's memory; a
+   * few megabytes of compressed leaves can hold millions of entries.
+   */
   entriesPerChunk: number;
   /** Entries handled per leaves step. */
   entriesPerLeafStep: number;
@@ -76,12 +80,13 @@ export interface Limits {
   maxReadBytes: number;
 }
 
+/** Sized for a Worker's 128 MB of memory; docs/tiles-refresh.md has the sums. */
 export const DEFAULT_LIMITS: Limits = {
   partBytes: 16 * 1024 * 1024,
   partsPerStep: 4,
-  walkBytesPerStep: 16 * 1024 * 1024,
-  entriesPerChunk: 500_000,
-  entriesPerLeafStep: 1_000_000,
+  walkBytesPerStep: 2 * 1024 * 1024,
+  entriesPerChunk: 300_000,
+  entriesPerLeafStep: 400_000,
   mergeGapBytes: 256 * 1024,
   maxReadBytes: 16 * 1024 * 1024,
 };
@@ -97,8 +102,14 @@ const u8 = (a: Float64Array): Uint8Array =>
 
 /** A growable Float64Array. */
 class Floats {
-  data = new Float64Array(1024);
-  length = 0;
+  data: Float64Array;
+  length: number;
+  /** Starts as a copy of `from`: too long, at times, to spread into push(). */
+  constructor(from: Float64Array = new Float64Array(0)) {
+    this.data = new Float64Array(Math.max(1024, from.length));
+    this.data.set(from);
+    this.length = from.length;
+  }
   push(...values: number[]): void {
     if (this.length + values.length > this.data.length) {
       const next = new Float64Array(
@@ -214,8 +225,7 @@ class Offsets {
     this.s = s;
     const nRanges = saved[0]!;
     const nExtras = saved[1]!;
-    this.ranges = new Floats();
-    this.ranges.push(...saved.subarray(2, 2 + nRanges * 3));
+    this.ranges = new Floats(saved.subarray(2, 2 + nRanges * 3));
     this.extras = new Map();
     for (let i = 0; i < nExtras; i++) {
       const at = 2 + nRanges * 3 + i * 2;
@@ -396,8 +406,10 @@ export async function walk(
         await decompress(raw, src.internalCompression),
       );
       await handle(leaf, endOf(j));
+      s.rootIndex = j + 1;
+      // Full: the next step reads the rest of this block again.
+      if (out.length / 4 >= limits.entriesPerChunk) break;
     }
-    s.rootIndex = batch[batch.length - 1]! + 1;
   }
 
   const items = offsets.plan.view();
