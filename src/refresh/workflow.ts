@@ -9,6 +9,7 @@ import { DEFAULT_TILES_KEY, openArchiveUncached } from "../archive";
 import { fromVars, pointerKey } from "../current";
 import { logEvent } from "../regions/config";
 import { ledgerStub } from "../regions/demand";
+import type { CompleteResult } from "../regions/ledger";
 import { cellBbox, parseCell } from "../regions/grid";
 import type { Env } from "../types";
 import { bboxOf, bboxRing, cover, ringsOf, type Ring } from "./cover";
@@ -448,16 +449,20 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
           key,
           MAX_REGION_BYTES,
         );
-        const done = await doStep(`publish cell ${claim.cell}`, () =>
-          ledgerStub(this.env).complete({
-            lease: claim.lease,
-            cell: claim.cell,
-            key,
-            build: build.build,
-            upstream_url: buildUrl(build.build),
-          }),
+        const done = await doStep(
+          `publish cell ${claim.cell}`,
+          async (): Promise<{ ok: boolean; error?: string }> => {
+            const r = (await ledgerStub(this.env).complete({
+              lease: claim.lease,
+              cell: claim.cell,
+              key,
+              build: build.build,
+              upstream_url: buildUrl(build.build),
+            })) as CompleteResult;
+            return r.ok ? { ok: true } : { ok: false, error: r.error };
+          },
         );
-        if (!done.ok) throw new NonRetryableError(done.error);
+        if (!done.ok) throw new NonRetryableError(done.error ?? "not published");
         built.push(claim.cell);
       } catch (err) {
         await doStep(`give back cell ${claim.cell}`, () =>
