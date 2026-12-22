@@ -206,7 +206,9 @@ describe("region cover", () => {
   });
 });
 
-describe("extract", () => {
+// These build and read back whole archives tile by tile: slower than the
+// 5-second default inside workerd.
+describe("extract", { timeout: 120_000 }, () => {
   it("keeps exactly the covered tiles, byte for byte, in tiny and normal steps", async () => {
     const tiles = world();
     const src = await buildArchive(tiles, { leafSize: 16, maxZoom: MZ });
@@ -455,7 +457,7 @@ describe("region builds start on demand", () => {
   });
 });
 
-describe("warming after a switch", () => {
+describe("warming after a switch", { timeout: 30_000 }, () => {
   it("answers from the previous archive's cached tile, then fills the new one", async () => {
     const enc = (s: string) => new TextEncoder().encode(s);
     const make = async (t: string) =>

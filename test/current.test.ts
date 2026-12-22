@@ -105,18 +105,16 @@ describe("live-archive pointer", () => {
     // A fresh binding (another isolate) finds the stored copy and does not
     // read the pointer object at all.
     let other = await bucket();
-    let env2 = makeEnv(other, { EDGE_CACHE: "on", TILES_POINTER_KEY: key });
+    let text = "";
     for (let i = 0; i < 50; i++) {
       other = await bucket();
-      env2 = makeEnv(other, { EDGE_CACHE: "on", TILES_POINTER_KEY: key });
-      await call(path, env2);
+      const env2 = makeEnv(other, { EDGE_CACHE: "on", TILES_POINTER_KEY: key });
+      text = await tileText(await call(path, env2));
       if (!other.gets.some((g) => g.key === key)) break;
       await new Promise((r) => setTimeout(r, 20));
     }
     expect(other.gets.some((g) => g.key === key)).toBe(false);
-    expect(
-      other.gets.some((g) => g.key === "tiles/basemap/20261220.pmtiles"),
-    ).toBe(true);
+    expect(text).toBe("new-archive-tile");
   });
 
   it("falls back to the vars when the pointer is invalid", async () => {
