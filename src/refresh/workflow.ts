@@ -102,14 +102,17 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
       params.mode ?? (cron === REGIONS_CRON ? "regions" : "refresh");
     const run = runId(event.instanceId);
     // step.do wants a serializable return type; every step here returns
-    // plain JSON (or nothing), which run.ts keeps to.
-    const stepDo = step.do.bind(step) as unknown as (
-      name: string,
-      config: typeof STEP,
-      fn: () => Promise<unknown>,
-    ) => Promise<unknown>;
+    // plain JSON (or nothing), which run.ts keeps to. `step` is an RPC stub,
+    // so its methods are called on it, never detached or bound.
+    const steps = step as unknown as {
+      do: (
+        name: string,
+        config: typeof STEP,
+        fn: () => Promise<unknown>,
+      ) => Promise<unknown>;
+    };
     const doStep: StepRunner = (name, fn) =>
-      stepDo(name, STEP, fn) as Promise<never>;
+      steps.do(name, STEP, fn) as Promise<never>;
     try {
       const result =
         mode === "refresh"
