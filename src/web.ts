@@ -11,11 +11,18 @@ import type { AppEnv } from "./types";
  * its stylesheet); `blob:` covers the fallback worker MapLibre builds when a
  * module worker is unavailable. `frame-src 'self'` is for the Embed builder's
  * live preview, which frames this site's own /embed/ page. No inline script,
- * no inline style, no eval, no third-party origin.
+ * no inline style, no eval.
+ *
+ * The one other origin is Cloudflare Web Analytics (page views and load times,
+ * no cookies), which Cloudflare adds to the pages itself: its script, by path.
+ * It reports to /cdn-cgi/rum on this host, which `connect-src 'self'` covers.
  */
+export const ANALYTICS_SCRIPT =
+  "https://static.cloudflareinsights.com/beacon.min.js/";
+
 export const CSP = [
   "default-src 'none'",
-  "script-src 'self'",
+  `script-src 'self' ${ANALYTICS_SCRIPT}`,
   "style-src 'self'",
   "img-src 'self' data: blob:",
   "font-src 'self'",
@@ -30,7 +37,8 @@ export const CSP = [
 
 /**
  * Content-Security-Policy for /embed/, the page other sites frame. It is the
- * dashboard's policy without frame-src (the page frames nothing), and any site
+ * dashboard's policy without frame-src (the page frames nothing) and without
+ * the analytics script (it would count other sites' visitors), and any site
  * may frame it: `frame-ancestors *`. The page is a read-only map with no
  * forms, no sign-in and no credentials, so there is nothing to click-jack; the
  * tiles it loads are the same open /v1 routes any site can already fetch

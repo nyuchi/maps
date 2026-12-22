@@ -133,12 +133,14 @@ Worker from static assets (`assets` in `wrangler.jsonc`, binding `ASSETS`,
 `run_worker_first: true`), so `/v1` routing, CORS, the limiter and headers are
 untouched and the Worker stays small (MapLibre is an asset, not Worker code).
 `src/web.ts` adds the headers: a CSP with `self` only (plus `worker-src blob:`,
-`img-src data: blob:` and `frame-src 'self'` for the Embed builder's preview),
+`img-src data: blob:`, `frame-src 'self'` for the Embed builder's preview, and
+the Cloudflare Web Analytics script, which Cloudflare adds to the HTML itself),
 `nosniff`, no referrer, `geolocation=(self)`; `public, max-age=60` for HTML and
 a year `immutable` for content-hashed or version-named files.
 
 `/embed/` is the one page other sites may frame, and any site may: its CSP is
-the dashboard's without `frame-src` and with `frame-ancestors *`. The page is a
+the dashboard's without `frame-src` and the analytics script, and with
+`frame-ancestors *`. The page is a
 read-only map with no forms, sign-in or credentials, so there is nothing to
 click-jack, and the tiles it loads are the same open `/v1` routes under the
 same per-IP rate limit. The policy is a constant: nothing in the request

@@ -6,6 +6,7 @@ import shellJs from "../site/src/scripts/shell.js?raw";
 import pkgText from "../package.json?raw";
 import regions from "../scripts/extract-regions.geojson?raw";
 import {
+  ANALYTICS_SCRIPT,
   CACHE_HTML,
   CACHE_IMMUTABLE,
   CACHE_STATIC,
@@ -75,10 +76,10 @@ describe("the dashboard pages (stubbed assets)", () => {
     },
   );
 
-  it("has a CSP that allows only this origin, our worker and data icons", () => {
+  it("has a CSP that allows only this origin, Cloudflare's analytics script, our worker and data icons", () => {
     const d = directives(CSP);
     expect(d["default-src"]).toEqual(["'none'"]);
-    expect(d["script-src"]).toEqual(["'self'"]);
+    expect(d["script-src"]).toEqual(["'self'", ANALYTICS_SCRIPT]);
     expect(d["style-src"]).toEqual(["'self'"]);
     expect(d["connect-src"]).toEqual(["'self'"]);
     expect(d["worker-src"]).toEqual(["'self'", "blob:"]);
@@ -86,7 +87,12 @@ describe("the dashboard pages (stubbed assets)", () => {
     // Only the Embed builder's preview of this site's own /embed/ is framed.
     expect(d["frame-src"]).toEqual(["'self'"]);
     expect(d["frame-ancestors"]).toEqual(["'none'"]);
-    expect(CSP).not.toMatch(/unsafe-|https?:|\*/);
+    expect(CSP.replace(ANALYTICS_SCRIPT, "")).not.toMatch(/unsafe-|https?:|\*/);
+  });
+
+  it("keeps the analytics script off the page other sites frame", () => {
+    expect(directives(EMBED_CSP)["script-src"]).toEqual(["'self'"]);
+    expect(EMBED_CSP).not.toContain("cloudflareinsights");
   });
 
   it("redirects the form without a trailing slash, keeping the query", async () => {
@@ -207,12 +213,11 @@ describe("GET /embed/ (stubbed assets)", () => {
     );
   });
 
-  it("is the dashboard's policy except for who may frame it", () => {
+  it("is the dashboard's policy except for framing and analytics", () => {
     const base = directives(CSP);
     const embed = directives(EMBED_CSP);
     for (const name of [
       "default-src",
-      "script-src",
       "style-src",
       "connect-src",
       "img-src",
