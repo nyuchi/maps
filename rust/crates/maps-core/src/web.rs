@@ -23,13 +23,14 @@ pub const CACHE_IMMUTABLE: &str = "public, max-age=31536000, immutable";
 pub const CACHE_STATIC: &str = "public, max-age=86400";
 
 /// The dashboard pages, each a directory index built by `site/`.
-pub const PAGES: [&str; 6] = [
+pub const PAGES: [&str; 7] = [
     "/",
     "/explorer/",
     "/endpoints/",
     "/embed-builder/",
     "/docs/",
     "/status/",
+    "/privacy/",
 ];
 
 /// `Permissions-Policy` of a dashboard page.

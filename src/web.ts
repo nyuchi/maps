@@ -75,6 +75,7 @@ export const PAGES = [
   "/embed-builder/",
   "/docs/",
   "/status/",
+  "/privacy/",
 ] as const;
 
 /**
