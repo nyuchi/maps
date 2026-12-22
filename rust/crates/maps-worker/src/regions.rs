@@ -155,7 +155,8 @@ pub async fn may_create_demand(env: &Env, cfg: &Config, req: &Request) -> bool {
 }
 
 fn client_id(ip: Option<&str>, day: &str) -> String {
-    let digest = Sha256::digest(format!("{}|{day}", ip.unwrap_or("none")).as_bytes());
+    let client = ip.map_or_else(|| "none".to_string(), maps_core::http::client_key);
+    let digest = Sha256::digest(format!("{client}|{day}").as_bytes());
     maps_core::http::hex(&digest[..8])
 }
 

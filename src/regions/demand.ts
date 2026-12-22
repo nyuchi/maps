@@ -1,5 +1,6 @@
 import { allowedOrigins } from "../allowlist";
 import { breaker } from "../breaker";
+import { clientKey } from "../clientkey";
 import { isOriginAllowed } from "../cors";
 import type { Env } from "../types";
 import { capsFrom, ledgerName, logEvent } from "./config";
@@ -41,7 +42,7 @@ async function clientId(ip: string | undefined): Promise<string> {
   const day = new Date().toISOString().slice(0, 10);
   const digest = await crypto.subtle.digest(
     "SHA-256",
-    new TextEncoder().encode(`${ip ?? "none"}|${day}`),
+    new TextEncoder().encode(`${ip ? clientKey(ip) : "none"}|${day}`),
   );
   return [...new Uint8Array(digest)]
     .slice(0, 8)

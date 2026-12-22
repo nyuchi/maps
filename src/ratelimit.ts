@@ -1,9 +1,10 @@
 import type { Context, MiddlewareHandler } from "hono";
+import { clientKey } from "./clientkey";
 import { jsonError } from "./http";
 import type { AppEnv } from "./types";
 
 /**
- * Per-IP limit through the Workers rate limiting binding (RATE_LIMITER).
+ * Per-client limit (address, or /64 for IPv6: src/clientkey.ts) through the Workers rate limiting binding (RATE_LIMITER).
  *
  * - It fails open: a missing binding or a limiter error must never take the
  *   map down.
@@ -31,7 +32,7 @@ export async function checkRateLimit(
   if (!limiter || !ip) return null;
   if (c.get("originVerified")) return null;
   try {
-    const { success } = await limiter.limit({ key: ip });
+    const { success } = await limiter.limit({ key: clientKey(ip) });
     if (!success)
       return jsonError(429, "rate_limited", { "Retry-After": "60" });
   } catch (err) {
