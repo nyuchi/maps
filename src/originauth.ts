@@ -343,6 +343,10 @@ export const originAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (mode === "off") return next();
 
   const verdict = await verifyOrigin(c.env, c.req.raw);
+  // A verified caller (the Servers API, or one of our own apps once it
+  // signs) is not held to the per-IP limit: server-side callers share
+  // egress addresses, so one address can carry many apps (src/ratelimit.ts).
+  if (verdict.result === "ok") c.set("originVerified", true);
 
   if (mode === "enforce") {
     if (verdict.result === "ok") return next();

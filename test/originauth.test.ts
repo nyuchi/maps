@@ -568,3 +568,67 @@ describe("verifyOrigin", () => {
     });
   });
 });
+
+describe("signed callers and the per-IP limit", () => {
+  // Server-side callers (Workers, hosted apps) share egress addresses, so a
+  // verified credential is not held to the per-address limit.
+  const IP = "203.0.113.9";
+  const refusing = (calls: { n: number }) => ({
+    limit: async () => (calls.n++, { success: false }),
+  });
+  const env = (calls: { n: number }, mode = "log") =>
+    makeEnv(bucketWithTile(), {
+      ORIGIN_AUTH: mode,
+      ORIGIN_AUTH_KEYS: KEYS,
+      RATE_LIMITER: refusing(calls),
+    });
+
+  it("does not limit a verified request, on tiles or other routes", async () => {
+    for (const mode of ["log", "enforce"]) {
+      for (const path of [TILE, "/v1/tiles.json"]) {
+        const calls = { n: 0 };
+        const res = await call(
+          path,
+          env(calls, mode),
+          await signed(path, {}, { "CF-Connecting-IP": IP }),
+        );
+        expect(res.status).toBe(200);
+        expect(calls.n).toBe(0);
+      }
+    }
+  });
+
+  it("still limits an unsigned request from the same address", async () => {
+    const calls = { n: 0 };
+    const res = await call(TILE, env(calls), {
+      headers: { "CF-Connecting-IP": IP },
+    });
+    expect(res.status).toBe(429);
+    expect(calls.n).toBe(1);
+  });
+
+  it("still limits a request with a bad or replayed credential", async () => {
+    const calls = { n: 0 };
+    const bad = await signed(
+      TILE,
+      { secret: OTHER_SECRET },
+      { "CF-Connecting-IP": IP },
+    );
+    expect((await call(TILE, env(calls), bad)).status).toBe(429);
+
+    const once = await signed(TILE, {}, { "CF-Connecting-IP": IP });
+    expect((await call(TILE, env(calls), once)).status).toBe(200);
+    // The same credential again is a replay: back under the limit.
+    expect((await call(TILE, env(calls), once)).status).toBe(429);
+  });
+
+  it("verifies nothing with ORIGIN_AUTH off, so every caller is limited", async () => {
+    const calls = { n: 0 };
+    const res = await call(
+      TILE,
+      env(calls, "off"),
+      await signed(TILE, {}, { "CF-Connecting-IP": IP }),
+    );
+    expect(res.status).toBe(429);
+  });
+});

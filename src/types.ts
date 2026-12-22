@@ -71,4 +71,10 @@ export interface Env {
   EDGE_CACHE?: string;
 }
 
-export type AppEnv = { Bindings: Env };
+/** Per-request values set by middleware. */
+export interface AppVariables {
+  /** True once originauth has verified a signed X-Nyuchi-Origin credential (log or enforce mode). */
+  originVerified?: boolean;
+}
+
+export type AppEnv = { Bindings: Env; Variables: AppVariables };

@@ -1,6 +1,6 @@
 //! The request pipeline and every route.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use maps_core::cors;
@@ -102,6 +102,9 @@ struct App {
     req: Request,
     url: Url,
     method: String,
+    /// A verified X-Nyuchi-Origin signature: not held to the per-IP limit
+    /// (src/ratelimit.ts).
+    origin_verified: Cell<bool>,
 }
 
 /// Entry point: the whole pipeline for one request.
@@ -122,6 +125,7 @@ pub async fn handle(req: Request, env: Env, ctx: Context) -> worker::Result<Resp
         req,
         url,
         method,
+        origin_verified: Cell::new(false),
     };
     // The web_sys response itself, not worker::Response: converting would lose
     // encodeBody "manual" and the runtime would gzip the tile bytes again.
@@ -131,6 +135,15 @@ pub async fn handle(req: Request, env: Env, ctx: Context) -> worker::Result<Resp
 impl App {
     fn header(&self, name: &str) -> Option<String> {
         self.req.headers().get(name).ok().flatten()
+    }
+
+    /// The per-IP limit, skipped for a verified signed caller: server-side
+    /// callers share egress addresses (src/ratelimit.ts).
+    async fn check_rate_limit(&self) -> R<Option<Response>> {
+        if self.origin_verified.get() {
+            return Ok(None);
+        }
+        edge::check_rate_limit(&self.env, &self.req).await
     }
 
     fn path(&self) -> &str {
@@ -203,6 +216,9 @@ impl App {
             if mode != Mode::Off {
                 let verdict = self.verify_origin();
                 self.log_origin_auth(mode, &verdict, &path);
+                if matches!(verdict, Verdict::Ok { .. }) {
+                    self.origin_verified.set(true);
+                }
                 if mode == Mode::Enforce {
                     if !matches!(verdict, Verdict::Ok { .. }) {
                         return js::response(
@@ -336,7 +352,7 @@ impl App {
             // The rate limiter: every /v1 route except tiles, which limit
             // themselves on an edge-cache miss.
             if !is_tile_path(path)
-                && let Some(limited) = edge::check_rate_limit(&self.env, &self.req).await?
+                && let Some(limited) = self.check_rate_limit().await?
             {
                 return Ok(limited);
             }
@@ -658,7 +674,7 @@ impl App {
         {
             return Ok(hit);
         }
-        if let Some(limited) = edge::check_rate_limit(&self.env, &self.req).await? {
+        if let Some(limited) = self.check_rate_limit().await? {
             return Ok(limited);
         }
         let upstream_url = state.manifest.upstream.as_ref().map(|(u, _)| u.as_str());
@@ -713,7 +729,7 @@ impl App {
         }
         if id != DEFAULT_SOURCE_ID || !self.cfg.regions_on() {
             // Only a miss costs the origin anything, so only a miss is limited.
-            if let Some(limited) = edge::check_rate_limit(&self.env, &self.req).await? {
+            if let Some(limited) = self.check_rate_limit().await? {
                 return Ok(limited);
             }
             return self
@@ -738,7 +754,7 @@ impl App {
                 if let Some(cached) = self.edge_hit(edge.as_ref(), &region_key).await? {
                     return Ok(cached);
                 }
-                if let Some(limited) = edge::check_rate_limit(&self.env, &self.req).await? {
+                if let Some(limited) = self.check_rate_limit().await? {
                     return Ok(limited);
                 }
                 self.serve_archive(
@@ -756,7 +772,7 @@ impl App {
                     .await
             }
             Classification::Primary => {
-                if let Some(limited) = edge::check_rate_limit(&self.env, &self.req).await? {
+                if let Some(limited) = self.check_rate_limit().await? {
                     return Ok(limited);
                 }
                 self.serve_archive(&key, &primary_key, &req, edge.as_ref(), Some("primary"))
@@ -875,7 +891,7 @@ impl App {
         if !self.cfg.has_demand {
             return Ok(js::json_error(404, "not_found", &[])?);
         }
-        if let Some(limited) = edge::check_rate_limit(&self.env, &self.req).await? {
+        if let Some(limited) = self.check_rate_limit().await? {
             return Ok(limited);
         }
         let given = self.header("Authorization").and_then(|h| {

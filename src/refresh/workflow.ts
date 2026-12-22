@@ -20,12 +20,10 @@ import { readHeader, tileId, type Header } from "./pmtiles";
 import {
   ARCHIVE_PREFIX,
   BUILDS_URL,
-  GRACE_DAYS,
   MAX_ZOOM,
   TMP_PREFIX,
   buildUrl,
   checkArchive,
-  cleanupPlan,
   nextPointer,
   pickBuild,
   rollbackPointer,
@@ -33,6 +31,12 @@ import {
   servesArchive,
   type PointerDoc,
 } from "./policy";
+import {
+  PointerChanged,
+  publish,
+  r2Pointer,
+  type PointerStore,
+} from "./publish";
 import { ExtractRefused, runExtract, type StepRunner } from "./run";
 
 /**
@@ -141,40 +145,30 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
     return new R2Store(this.env.MAPS_BUCKET);
   }
 
-  /** The pointer as stored (with its rollback fields), and its ETag. */
-  private async readPointer(): Promise<{
-    doc: PointerDoc | null;
-    etag: string | null;
-  }> {
-    const object = await this.env.MAPS_BUCKET.get(pointerKey(this.env));
-    if (!object) return { doc: null, etag: null };
-    try {
-      const doc = JSON.parse(
-        await (object as R2ObjectBody).text(),
-      ) as PointerDoc;
-      return { doc, etag: object.etag };
-    } catch {
-      return { doc: null, etag: object.etag };
-    }
+  /** The live-archive pointer in R2 (with its rollback fields). */
+  private pointer(): PointerStore {
+    const store = r2Pointer(this.env.MAPS_BUCKET, pointerKey(this.env));
+    return {
+      read: () => store.read(),
+      // A changed pointer will not change back on a retry.
+      write: async (doc, etag) => {
+        try {
+          await store.write(doc, etag);
+        } catch (err) {
+          if (err instanceof PointerChanged)
+            throw new NonRetryableError(err.message);
+          throw err;
+        }
+      },
+    };
   }
 
-  private async writePointer(
-    doc: PointerDoc,
-    etag: string | null,
-  ): Promise<void> {
-    const put = await this.env.MAPS_BUCKET.put(
-      pointerKey(this.env),
-      JSON.stringify(doc, null, 2),
-      {
-        httpMetadata: {
-          contentType: "application/json",
-          cacheControl: "no-store",
-        },
-        onlyIf: etag ? { etagMatches: etag } : { etagDoesNotMatch: "*" },
-      },
-    );
-    if (!put)
-      throw new NonRetryableError("the pointer changed while the refresh ran");
+  private readPointer() {
+    return this.pointer().read();
+  }
+
+  private writePointer(doc: PointerDoc, etag: string | null): Promise<void> {
+    return this.pointer().write(doc, etag);
   }
 
   /** Cut `rings` out of `build` into `outKey`; returns the new header. */
@@ -344,87 +338,86 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
       }
     });
 
-    const pointer = await doStep("switch the live archive", async () => {
-      const doc = nextPointer({
-        build: pick.build,
-        run,
-        key: outKey,
-        bytes: verdict.bytes,
-        schema: pick.version,
-        now: new Date().toISOString(),
-        current: choice.current,
-        fallback: fromVars(env, DEFAULT_TILES_KEY),
-      });
-      await this.writePointer(doc, choice.pointerEtag);
-      return doc;
-    });
-
-    // Every data centre and isolate picks the switch up within about two
-    // minutes of its next request (src/current.ts).
-    await step.sleep("let the switch reach every data centre", "3 minutes");
-
-    const smoke = await doStep("check the API serves it", async () => {
-      const { default: app } = await import("../index");
-      const base = (env.PUBLIC_BASE_URL || "https://maps.nyuchi.com").replace(
-        /\/$/,
-        "",
-      );
-      const failures: string[] = [];
-      for (const t of sampleTiles(MAX_ZOOM, bounds).slice(0, 7)) {
-        const res = await app.fetch(
-          new Request(`${base}/v1/tiles/${t.z}/${t.x}/${t.y}.mvt`),
-          {
-            ...env,
-            EDGE_CACHE: "off",
-            ORIGIN_AUTH: "off",
-            RATE_LIMITER: undefined,
-          },
-          {
-            waitUntil: () => {},
-            passThroughOnException: () => {},
-            props: {},
-          } as unknown as ExecutionContext,
-        );
-        await res.body?.cancel();
-        if (res.status !== 200 && res.status !== 204)
-          failures.push(`${t.name} z${t.z}: ${res.status}`);
-        else if (
-          res.status === 200 &&
-          !servesArchive(res.headers.get("ETag"), verdict.etag)
-        ) {
-          failures.push(`${t.name} z${t.z}: served from another archive`);
-        }
-      }
-      return failures;
-    });
-    if (smoke.length > 0) {
-      await doStep("switch back", async () => {
-        const { doc, etag } = await this.readPointer();
-        if (doc?.key !== outKey) return;
-        const back = rollbackPointer(doc, new Date().toISOString());
-        if (back) await this.writePointer(back, etag);
-      });
+    const outcome = await publish(
+      doStep,
+      {
+        pointer: this.pointer(),
+        // Every data centre and isolate picks the switch up within about
+        // two minutes of its next request (src/current.ts).
+        wait: () =>
+          step.sleep("let the switch reach every data centre", "3 minutes"),
+        smoke: () => this.smoke(bounds, verdict.etag),
+        list: () => this.store().list(ARCHIVE_PREFIX),
+        deleteAll: (keys) => this.store().deleteAll(keys),
+        now: () => new Date(),
+      },
+      {
+        next: () =>
+          nextPointer({
+            build: pick.build,
+            run,
+            key: outKey,
+            bytes: verdict.bytes,
+            schema: pick.version,
+            now: new Date().toISOString(),
+            current: choice.current,
+            fallback: fromVars(env, DEFAULT_TILES_KEY),
+          }),
+        expectedEtag: choice.pointerEtag,
+      },
+    );
+    if (outcome.switchedBack) {
       throw new NonRetryableError(
-        `the API did not serve the new archive, switched back: ${smoke.join("; ")}`,
+        `the API did not serve the new archive, switched back: ${outcome.failures.join("; ")}`,
       );
     }
-
-    const removed = await doStep("remove old archives", async () => {
-      const store = this.store();
-      const keys = cleanupPlan(await store.list(ARCHIVE_PREFIX), {
-        current: pointer,
-        nowMs: Date.now(),
-        graceDays: GRACE_DAYS,
-      });
-      await store.deleteAll(keys);
-      return keys;
-    });
+    const removed = outcome.removed;
     return {
       build: pick.build,
       key: outKey,
       bytes: verdict.bytes,
       removed: removed.length,
     };
+  }
+
+  /** Fetch sample tiles through the live code, as a visitor would; returns what went wrong. */
+  private async smoke(
+    bounds: readonly [number, number, number, number],
+    archiveEtag: string,
+  ): Promise<string[]> {
+    const env = this.env;
+    const { default: app } = await import("../index");
+    const base = (env.PUBLIC_BASE_URL || "https://maps.nyuchi.com").replace(
+      /\/$/,
+      "",
+    );
+    const failures: string[] = [];
+    for (const t of sampleTiles(MAX_ZOOM, bounds).slice(0, 7)) {
+      const res = await app.fetch(
+        new Request(`${base}/v1/tiles/${t.z}/${t.x}/${t.y}.mvt`),
+        {
+          ...env,
+          EDGE_CACHE: "off",
+          ORIGIN_AUTH: "off",
+          RATE_LIMITER: undefined,
+        },
+        {
+          waitUntil: () => {},
+          passThroughOnException: () => {},
+          props: {},
+        } as unknown as ExecutionContext,
+      );
+      await res.body?.cancel();
+      if (res.status !== 200 && res.status !== 204)
+        failures.push(`${t.name} z${t.z}: ${res.status}`);
+      else if (
+        res.status === 200 &&
+        !servesArchive(res.headers.get("ETag"), archiveEtag)
+      ) {
+        failures.push(`${t.name} z${t.z}: served from another archive`);
+      }
+    }
+    return failures;
   }
 
   // ---- regions --------------------------------------------------------------------

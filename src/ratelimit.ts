@@ -11,6 +11,13 @@ import type { AppEnv } from "./types";
  *   local dev and tests only) has nothing to key on, so it is not limited
  *   rather than sharing one global "unknown" bucket that could throttle
  *   everyone at once.
+ * - A request carrying a verified X-Nyuchi-Origin signature (originauth in
+ *   "log" or "enforce" mode) is not limited. Server-side callers such as
+ *   Workers and hosted apps share egress addresses, so several of our own
+ *   apps could otherwise spend one address's limit together. The signature
+ *   needs a key from ORIGIN_AUTH_KEYS, expires in a minute and cannot be
+ *   replayed, and the request is still counted by usage. With ORIGIN_AUTH
+ *   "off" nothing is verified and everyone is limited by address.
  * - Tile, glyph and sprite requests are limited only when they miss the
  *   edge cache (see limitedOnMiss below): cache hits cost the origin nothing, and
  *   many users behind one carrier-grade NAT address must not exhaust the
@@ -22,6 +29,7 @@ export async function checkRateLimit(
   const limiter = c.env.RATE_LIMITER;
   const ip = c.req.header("CF-Connecting-IP");
   if (!limiter || !ip) return null;
+  if (c.get("originVerified")) return null;
   try {
     const { success } = await limiter.limit({ key: ip });
     if (!success)

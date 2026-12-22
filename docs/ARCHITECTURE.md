@@ -27,7 +27,11 @@ MapLibre ──GET──► CORS (open: Access-Control-Allow-Origin: *)
    and styles are limited up front; tiles, glyphs and sprites only on an
    edge-cache miss, so cache hits (and many users behind one carrier-grade NAT
    address) do not spend the budget. A request with no `CF-Connecting-IP` (never behind
-   Cloudflare) is not limited, rather than sharing one bucket. The namespace id
+   Cloudflare) is not limited, rather than sharing one bucket. A request with
+   a verified `X-Nyuchi-Origin` signature (origin auth in `log` or `enforce`
+   mode, below) is not limited either: server-side callers share egress
+   addresses, so our own apps would otherwise spend one address's budget
+   together. It is still counted. The namespace id
    is 7402; 1001 is the Mukoko API's IP limiter and ids are unique per account.
 3. **Validation** (`src/validate.ts`): every path piece is matched against a
    strict pattern first (digits without leading zeros, `[a-z][a-z0-9-]*` names,
@@ -347,8 +351,9 @@ nonce on every attempt, retries included.
 ### Before enforcing
 
 - The rate limiter is keyed by client address. Behind the Servers API every
-  request arrives from its few egress addresses, so they share a bucket; the
-  lock PR removes the per-address limiter (design doc, section 12.2).
+  request arrives from its few egress addresses; signed requests are already
+  exempt from the per-address limit, so this only matters for callers that do
+  not sign (design doc, section 12.2).
 - Cloudflare zone settings on `nyuchi.com` sit in front of the Worker and can
   refuse a signed request before it arrives: Hotlink Protection answers `403`
   (`error code: 1011`) on `.png` and other image files when the `Referer` is
