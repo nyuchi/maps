@@ -14,7 +14,7 @@
   "preview_urls": false,
 
   // Workers Cache in front of this Worker: the caller's data centre, then an
-  // upper tier every data centre shares. Shared across versions, so a deploy
+  // upper tier its region shares. Shared across versions, so a deploy
   // does not empty it: keys carry the archive's ETag. After a change to what
   // this Worker answers for the same key, purge it.
   "cache": { "enabled": true, "cross_version_cache": true },
@@ -24,8 +24,9 @@
   // from Paris and 130 ms from Dublin, December 2026).
   "placement": { "region": "gcp:europe-west4" },
 
-  // Fill the cache ahead of the first visitor (src/storage/preload.ts).
-  "triggers": { "crons": ["17 */3 * * *"] },
+  // No schedule: wrangler.preload.jsonc fills the cache, region by region. The
+  // empty list matters, because leaving it out keeps the schedule that is live.
+  "triggers": { "crons": [] },
 
   // The archive to preload when the bucket has no tiles/current.json. Keep both
   // in step with wrangler.jsonc.

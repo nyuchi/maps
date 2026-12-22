@@ -13,7 +13,13 @@ import {
   tilePath,
   unpackStart,
 } from "../src/storage/protocol";
-import storage, { archiveTag, handle, preload } from "../src/storage/worker";
+import { loadAll } from "../src/storage/load";
+import region, { run as runRegion } from "../src/storage/region";
+import storage, {
+  archiveTag,
+  handle,
+  preloadPaths,
+} from "../src/storage/worker";
 import type { Env } from "../src/types";
 import { StubBucket, buildPmtiles, call, makeCtx, makeEnv } from "./helpers";
 
@@ -499,13 +505,8 @@ describe("preloading", () => {
   });
 
   it("asks for exactly what the public Worker will ask for", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
     const bucket = bucketWith("one", "e1");
-    const preloaded = new Set<string>();
-    await preload(makeEnv(bucket), async (path) => {
-      preloaded.add(path);
-      return new Response(null);
-    });
+    const preloaded = await preloadPaths(makeEnv(bucket));
     const { binding, paths } = near(bucket);
     const env = makeEnv(new StubBucket(), { STORAGE: binding });
     await call("/v1/tiles.json", env);
@@ -515,17 +516,10 @@ describe("preloading", () => {
   });
 
   it("follows a replaced archive at once", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
     const bucket = bucketWith("old", "e1");
     const env = makeEnv(bucket);
-    const run = async () => {
-      const paths: string[] = [];
-      await preload(env, async (path) => {
-        paths.push(path);
-        return new Response(null);
-      });
-      return paths.filter((p) => p.startsWith("/tile/"));
-    };
+    const run = async () =>
+      (await preloadPaths(env)).filter((p) => p.startsWith("/tile/"));
     expect((await run()).every((p) => p.endsWith("etag=e1"))).toBe(true);
     bucket.put(KEY, archive("a-new-archive"), "e2");
     const after = await run();
@@ -533,49 +527,97 @@ describe("preloading", () => {
     expect(after.every((p) => p.endsWith("etag=e2"))).toBe(true);
   });
 
-  it("follows the live pointer, or loads the archive it is given", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
+  it("follows the live pointer, or lists the archive it is given", async () => {
     const next = "tiles/basemap/20261220-run.pmtiles";
     const later = "tiles/basemap/20261227-run.pmtiles";
-    const bucket = bucketWith("old", "e1")
-      .put(next, archive("next"), "e2")
-      .put(later, archive("later"), "e3")
-      .put(
-        "tiles/current.json",
-        JSON.stringify({ key: next, version: "20261220" }),
-        "p1",
-      );
-    const run = async (key?: string) => {
-      const paths: string[] = [];
-      await preload(
-        makeEnv(bucket),
-        async (path) => {
-          paths.push(path);
-          return new Response(null);
-        },
-        key,
-      );
-      return paths;
-    };
+    const env = makeEnv(
+      bucketWith("old", "e1")
+        .put(next, archive("next"), "e2")
+        .put(later, archive("later"), "e3")
+        .put(
+          "tiles/current.json",
+          JSON.stringify({ key: next, version: "20261220" }),
+          "p1",
+        ),
+    );
     const tile = (key: string, etag: string) =>
       tilePath({ key, etag, z: 0, x: 0, y: 0 });
-    const live = await run();
+    const live = await preloadPaths(env);
     expect(live).toContain(tile(next, "e2"));
     expect(live).toContain(objectPath("tiles/current.json"));
-    expect(await run(later)).toContain(tile(later, "e3"));
+    expect(await preloadPaths(env, later)).toContain(tile(later, "e3"));
   });
 
-  it("carries on when some calls fail", async () => {
-    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  it("counts how each call went, and carries on when some fail", async () => {
     let n = 0;
-    await preload(makeEnv(bucketWith("one", "e1")), async () => {
+    const seen = await loadAll(["/a", "/b", "/c", "/d"], async () => {
       n += 1;
-      if (n % 2) throw new Error("no");
-      return new Response(null, { status: 503 });
+      if (n === 1) throw new Error("no");
+      if (n === 2) return new Response(null, { status: 503 });
+      return new Response(null, {
+        headers: { "Cf-Cache-Status": n === 3 ? "HIT" : "MISS" },
+      });
     });
+    expect(seen).toMatchObject({
+      tiles: 4,
+      failed: 1,
+      http_503: 1,
+      hit: 1,
+      miss: 1,
+    });
+    expect(seen.hit_ms).toBeGreaterThanOrEqual(0);
+  });
+
+  it("loads the whole list from a region, and says where it ran", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const env = makeEnv(bucketWith("one", "e1"));
+    const expected = await preloadPaths(env);
+    const asked: string[] = [];
+    const STORAGE = {
+      fetch: async (url: string) => {
+        const { pathname, search } = new URL(url);
+        if (pathname !== "/preload") asked.push(pathname + search);
+        return storage.fetch!(
+          new Request(url) as never,
+          env,
+          {} as ExecutionContext,
+        );
+      },
+    } as unknown as Fetcher;
+    const res = await runRegion(
+      { STORAGE, SELF: STORAGE, REGION: "johannesburg" },
+      async () => "JNB",
+    );
+    expect(res.status).toBe(200);
+    expect(asked.sort()).toEqual([...expected].sort());
     const line = log.mock.calls
       .map(([text]) => String(text))
       .find((text) => text.includes("maps.preload"))!;
-    expect(JSON.parse(line)).toMatchObject({ event: "maps.preload" });
+    expect(JSON.parse(line)).toMatchObject({
+      event: "maps.preload",
+      region: "johannesburg",
+      colo: "JNB",
+      tiles: expected.length,
+    });
+  });
+
+  it("only starts a region's run from its schedule, and reports a failure", async () => {
+    const calls: string[] = [];
+    const self = (status: number) =>
+      ({
+        fetch: async (url: string, init: RequestInit) => {
+          calls.push(`${init.method} ${new URL(url).pathname}`);
+          return new Response(null, { status });
+        },
+      }) as unknown as Fetcher;
+    const start = (status: number) =>
+      region.scheduled({} as ScheduledController, {
+        STORAGE: self(500),
+        SELF: self(status),
+        REGION: "europe",
+      });
+    await start(200);
+    expect(calls).toEqual(["POST /preload"]);
+    await expect(start(503)).rejects.toThrow("europe");
   });
 });

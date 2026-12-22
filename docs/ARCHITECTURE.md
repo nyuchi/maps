@@ -85,8 +85,8 @@ for that more than once, so a second Worker, `nyuchi-maps-storage`
 It has no public address: only the `STORAGE` service binding reaches it.
 
 - **Shared cache.** Workers Cache sits in front of it: the caller's data centre,
-  then an upper tier its whole region shares (there is
-  one per part of the world, not one for all). The Cache API the public Worker
+  then an upper tier its whole region shares (one
+  per part of the world, not one for all). The Cache API the public Worker
   uses is per data centre, so without this a tile read for Johannesburg did
   nothing for Harare.
 - **Placement.** On a miss it runs in the Netherlands, beside the bucket. The
@@ -117,18 +117,27 @@ each. `GET /start` reads all of them beside the bucket and answers once, and the
 public Worker keeps the parts as if it had read them one by one. When there is
 no answer it reads them one by one.
 
-**Preloading** (`src/storage/preload.ts`). Every three hours the storage Worker
-asks itself, through its own cache, for every tile of the live archive down to
-zoom 5, the places people open most down to street level, and the region's large
-cities down to zoom 12 (`src/storage/places.ts`). What is cached already costs a
-lookup and no read. The weekly refresh asks for the same tiles of the new archive
-(`POST /preload?key=`) before it switches the map to it. A run fills the region
-it happens to run in, which Cloudflare chooses: on 22 December 2026 that was
-Singapore, and other regions saw no benefit.
+**Preloading** (`src/storage/region.ts`, `wrangler.preload.jsonc`). Every three
+hours a small Worker in each of Johannesburg, Cape Town, Frankfurt and Singapore
+asks the storage Worker for every tile of the live archive down to zoom 5, the
+places people open most down to street level, and the region's large cities down
+to zoom 12 (`src/storage/preload.ts`, `src/storage/places.ts`). What is cached
+already costs a lookup and no read.
+
+There is one per place because a call fills the cache of the region it is made
+from, and a schedule runs wherever Cloudflare has room. So each schedule only
+calls its own Worker, which `placement` runs in the right place. Placement is a
+hint: the `maps.preload` log line names the data centre the run was really in,
+how many tiles were cached already (`hit`) and how long those took (`hit_ms`).
+
+The weekly refresh asks for the same tiles of the new archive
+(`POST /preload?key=`) before it switches the map to it. That run is beside the
+bucket, so it fills Western Europe; the other regions follow on their next
+schedule.
 
 **Cost.** Each call to the storage Worker is billed as a Worker request, a cache
 hit included, but a hit uses no CPU time. Only the public Worker's own misses
-reach it. Preloading adds about 500,000 a month.
+reach it. Preloading adds about 430,000 a month for each place.
 
 Its `TILES_KEY` and `TILES_VERSION` must match `wrangler.jsonc`: change both files
 together. If they differ, preloading fills keys nobody asks for and nothing else

@@ -1,0 +1,74 @@
+/**
+ * The regional preloaders (src/storage/region.ts): one small Worker per place,
+ * each filling the storage Worker's cache for its part of the world. See
+ * docs/ARCHITECTURE.md, "Preloading".
+ *
+ * Deployed with `--env <place>`, after wrangler.storage.jsonc. They have no
+ * route and no workers.dev address, and nothing depends on them: without them
+ * the first visitor to a place waits for the bucket, as before.
+ */
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "nyuchi-maps-preload",
+  "main": "src/storage/region.ts",
+  "compatibility_date": "2026-08-01",
+  "workers_dev": false,
+  "preview_urls": false,
+
+  "env": {
+    // From 01:00 UTC every three hours, so that the weekly refresh (Mondays at
+    // 03:40) is followed soon by a run. Two in southern Africa, twenty minutes apart. The second one's log says
+    // how much of the first one's work another city there already had.
+    "johannesburg": {
+      "placement": { "region": "gcp:africa-south1" },
+      "triggers": { "crons": ["17 1-22/3 * * *"] },
+      "vars": { "REGION": "johannesburg" },
+      "services": [
+        { "binding": "STORAGE", "service": "nyuchi-maps-storage" },
+        { "binding": "SELF", "service": "nyuchi-maps-preload-johannesburg" },
+      ],
+    },
+    "cape-town": {
+      "placement": { "region": "aws:af-south-1" },
+      "triggers": { "crons": ["37 1-22/3 * * *"] },
+      "vars": { "REGION": "cape-town" },
+      "services": [
+        { "binding": "STORAGE", "service": "nyuchi-maps-storage" },
+        { "binding": "SELF", "service": "nyuchi-maps-preload-cape-town" },
+      ],
+    },
+    "europe": {
+      "placement": { "region": "aws:eu-central-1" },
+      "triggers": { "crons": ["27 1-22/3 * * *"] },
+      "vars": { "REGION": "europe" },
+      "services": [
+        { "binding": "STORAGE", "service": "nyuchi-maps-storage" },
+        { "binding": "SELF", "service": "nyuchi-maps-preload-europe" },
+      ],
+    },
+    "singapore": {
+      "placement": { "region": "aws:ap-southeast-1" },
+      "triggers": { "crons": ["47 1-22/3 * * *"] },
+      "vars": { "REGION": "singapore" },
+      "services": [
+        { "binding": "STORAGE", "service": "nyuchi-maps-storage" },
+        { "binding": "SELF", "service": "nyuchi-maps-preload-singapore" },
+      ],
+    },
+  },
+
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "invocation_logs": true,
+      "persist": true,
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "persist": true,
+    },
+  },
+}
