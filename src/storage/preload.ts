@@ -1,5 +1,5 @@
 import type { Header } from "pmtiles";
-import { CITIES, HOME, type Place } from "./places";
+import { CITIES, DESTINATIONS, HOME, type Place } from "./places";
 
 export interface Coord {
   z: number;
@@ -64,6 +64,9 @@ export function preloadTiles(
   }
   for (const place of HOME) {
     for (let z = PLACE_ZOOM; z <= header.maxZoom; z++) add(around(place, z, 3));
+  }
+  for (const place of DESTINATIONS) {
+    for (let z = PLACE_ZOOM; z <= CITY_ZOOM; z++) add(around(place, z, 3));
   }
   for (const place of CITIES) {
     for (let z = PLACE_ZOOM; z <= CITY_ZOOM; z++) add(around(place, z, 2));

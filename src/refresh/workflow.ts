@@ -331,7 +331,7 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
     }
 
     // Before the switch, so nobody meets an empty cache. Best effort: the
-    // storage Worker's own schedule does the same within three hours.
+    // storage Worker's own schedule does the same within four hours.
     await doStep("load the busy places of the new archive", async () => {
       try {
         const res = await env.STORAGE?.fetch(

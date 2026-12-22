@@ -117,11 +117,11 @@ each. `GET /start` reads all of them beside the bucket and answers once, and the
 public Worker keeps the parts as if it had read them one by one. When there is
 no answer it reads them one by one.
 
-**Preloading** (`src/storage/region.ts`, `wrangler.preload.jsonc`). Every three
+**Preloading** (`src/storage/region.ts`, `wrangler.preload.jsonc`). Every four
 hours a small Worker in each of Johannesburg, Cape Town, Frankfurt and Singapore
 asks the storage Worker for every tile of the live archive down to zoom 5, the
-places people open most down to street level, and the region's large cities down
-to zoom 12 (`src/storage/preload.ts`, `src/storage/places.ts`). What is cached
+places people open most down to street level, and Zimbabwe's
+other destinations and the region's large cities down to zoom 12 (`src/storage/preload.ts`, `src/storage/places.ts`). What is cached
 already costs a lookup and no read.
 
 There is one per place because a call fills the cache of the region it is made
@@ -137,7 +137,7 @@ schedule.
 
 **Cost.** Each call to the storage Worker is billed as a Worker request, a cache
 hit included, but a hit uses no CPU time. Only the public Worker's own misses
-reach it. Preloading adds about 430,000 a month for each place.
+reach it. Preloading adds about 400,000 a month for each of the four places, or 600,000 once the archive holds the whole world.
 
 Its `TILES_KEY` and `TILES_VERSION` must match `wrangler.jsonc`: change both files
 together. If they differ, preloading fills keys nobody asks for and nothing else
