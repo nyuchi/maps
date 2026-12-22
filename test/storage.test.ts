@@ -611,11 +611,11 @@ describe("preloading", () => {
         },
       }) as unknown as Fetcher;
     const start = (status: number) =>
-      region.scheduled!(
-        {} as ScheduledController,
-        { STORAGE: self(500), SELF: self(status), REGION: "europe" },
-        {} as ExecutionContext,
-      );
+      region.scheduled({} as ScheduledController, {
+        STORAGE: self(500),
+        SELF: self(status),
+        REGION: "europe",
+      });
     await start(200);
     expect(calls).toEqual(["POST /preload"]);
     await expect(start(503)).rejects.toThrow("europe");
