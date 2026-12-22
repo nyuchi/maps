@@ -268,6 +268,18 @@ describe("tiles with regions on", () => {
     expect(state.counters.demand_duplicate).toBe(1);
   });
 
+  it("records nothing for a request over the rate limit", async () => {
+    await putPrimary();
+    await putManifest();
+    const env = renv({
+      RATE_LIMITER: { limit: async () => ({ success: false }) },
+    });
+    expect((await tile(SG, env)).status).toBe(429);
+    const state = await ledger(env).state();
+    expect(state.pending + state.observed).toBe(0);
+    expect(state.counters).toEqual({});
+  });
+
   it("queues a cell only after enough distinct tiles", async () => {
     await putPrimary();
     await putManifest();

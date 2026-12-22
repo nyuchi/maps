@@ -45,7 +45,7 @@ new maplibregl.Map({
 
 What a caller should know:
 
-- **Limit:** 1,800 requests a minute per IP address on `/v1`. Tiles, glyphs and
+- **Limit:** 1,800 requests a minute per IP address (per /64 network on IPv6) on `/v1`. Tiles, glyphs and
   sprites served from the edge cache do not count. Over the limit the answer is
   `429` with `Retry-After: 60`. Requests signed with `X-Nyuchi-Origin` (our
   own servers) are not limited by address.

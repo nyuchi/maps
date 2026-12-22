@@ -1,4 +1,4 @@
-//! Edge cache and per-IP rate limit helpers.
+//! Edge cache and per-client rate limit helpers.
 
 use web_sys::Response;
 use worker::{Env, Request};
@@ -15,7 +15,7 @@ pub async fn check_rate_limit(env: &Env, req: &Request) -> R<Option<Response>> {
     let Some(ip) = req.headers().get("CF-Connecting-IP").ok().flatten() else {
         return Ok(None);
     };
-    match limiter.limit(ip).await {
+    match limiter.limit(maps_core::http::client_key(&ip)).await {
         Ok(outcome) if !outcome.success => Ok(Some(js::json_error(
             429,
             "rate_limited",

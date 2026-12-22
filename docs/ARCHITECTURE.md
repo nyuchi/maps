@@ -22,8 +22,8 @@ MapLibre ──GET──► CORS (open: Access-Control-Allow-Origin: *)
    builder's `/internal` routes get no CORS headers. `ALLOWED_ORIGINS` (an
    exact or `https://*.host` list) is no longer CORS and no longer gates the
    embed: it decides who may record region demand, and nothing else.
-2. **Rate limit** (`src/ratelimit.ts`), keyed by `CF-Connecting-IP`, 1800 a
-   minute. It fails open so a limiter fault cannot take the map down. TileJSON
+2. **Rate limit** (`src/ratelimit.ts`), keyed by `CF-Connecting-IP`
+   (its /64 network for IPv6, `src/clientkey.ts`), 1800 a minute. It fails open so a limiter fault cannot take the map down. TileJSON
    and styles are limited up front; tiles, glyphs and sprites only on an
    edge-cache miss, so cache hits (and many users behind one carrier-grade NAT
    address) do not spend the budget. A request with no `CF-Connecting-IP` (never behind

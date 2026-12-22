@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { clientKey } from "../src/clientkey";
 import { isOriginAllowed, parseAllowedOrigins } from "../src/cors";
 import { StubBucket, buildPmtiles, call, makeCtx, makeEnv } from "./helpers";
 
@@ -135,6 +136,33 @@ describe("rate limiting", () => {
     });
     await call("/v1/tiles/0/0/0.mvt", env, { headers: IP });
     expect(keys).toEqual(["203.0.113.7"]);
+  });
+
+  it.each([
+    ["203.0.113.7", "203.0.113.7"],
+    ["::ffff:203.0.113.7", "203.0.113.7"],
+    ["2001:db8:1:2:3:4:5:6", "2001:db8:1:2::/64"],
+    ["2001:0DB8:0001:0002::1", "2001:db8:1:2::/64"],
+    ["2001:db8::1", "2001:db8:0:0::/64"],
+    ["2001:db8:1:2:3::", "2001:db8:1:2::/64"],
+    ["2001:db8:1::4:5:6:7", "2001:db8:1:0::/64"],
+    ["::1", "0:0:0:0::/64"],
+  ])("counts %s as %s", (ip, key) => {
+    expect(clientKey(ip)).toBe(key);
+  });
+
+  it("gives every address of an IPv6 network one shared limit", async () => {
+    const keys = new Set<string>();
+    const env = makeEnv(bucket(), {
+      RATE_LIMITER: {
+        limit: async ({ key }) => (keys.add(key), { success: true }),
+      },
+    });
+    for (const ip of ["2001:db8:1:2::1", "2001:db8:1:2:aaaa::9"])
+      await call("/v1/tiles/0/0/0.mvt", env, {
+        headers: { "CF-Connecting-IP": ip },
+      });
+    expect([...keys]).toEqual(["2001:db8:1:2::/64"]);
   });
 
   it("does not limit a request with no CF-Connecting-IP (no shared bucket)", async () => {
