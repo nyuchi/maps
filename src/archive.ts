@@ -75,12 +75,18 @@ class R2Source implements Source {
         archiveBytes(
           this.env,
           { key: this.key, offset, length, etag },
-          async () =>
-            (await storedRange(
-              this.env,
-              { key: this.key, offset, length, etag },
-              refresh,
-            )) ?? this.getBytes(offset, length, signal, etag),
+          async () => {
+            // `refresh` means a kept header was wrong: only the bucket knows.
+            const near = refresh
+              ? null
+              : await storedRange(this.env, {
+                  key: this.key,
+                  offset,
+                  length,
+                  etag,
+                });
+            return near ?? this.getBytes(offset, length, signal, etag);
+          },
           refresh,
         ),
     };

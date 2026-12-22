@@ -7,7 +7,7 @@ export interface Env {
   MAPS_BUCKET: R2Bucket;
   /** The storage Worker, beside the bucket (src/storage/). Optional: without it R2 is read directly. */
   STORAGE?: Fetcher;
-  /** Milliseconds to wait for the storage Worker before reading R2. Default 3000. */
+  /** Milliseconds to wait for the storage Worker before reading R2. Default 2500. */
   STORAGE_TIMEOUT_MS?: string;
   /** Workers rate limiting binding, keyed by client IP. */
   RATE_LIMITER?: RateLimit;

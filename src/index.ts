@@ -252,9 +252,15 @@ export function createApp(
           y: req.y,
         })
       : null;
+    // When it did not answer, none of this tile's reads ask it again.
     const data = near
       ? near.data
-      : (await archive.getZxy(req.z, req.x, req.y, c.req.raw.signal))?.data;
+      : (
+          await openArchive(
+            { ...c.env, STORAGE: undefined },
+            archiveKey,
+          ).getZxy(req.z, req.x, req.y, c.req.raw.signal)
+        )?.data;
     if (!data) {
       // Inside the archive's zoom range but no data here (ocean, empty cell).
       const empty: Record<string, string> = { "Cache-Control": CACHE_EMPTY };

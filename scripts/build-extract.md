@@ -114,7 +114,8 @@ Edge-cached tiles live for up to 30 days, so replacing the object alone leaves
 stale tiles in the cache. A refresh has three mandatory steps:
 
 1. Rebuild from a newer `BUILD` date and upload over the same key.
-2. Bump `TILES_VERSION` in `wrangler.jsonc` (for example `"2"`) and deploy. It
+2. Bump `TILES_VERSION` in `wrangler.jsonc` and `wrangler.storage.jsonc`, to the
+   same value (for example `"2"`), and deploy. It
    is part of the edge cache key, so every tile cached from the old archive is
    retired at once.
 3. Check `GET /v1/tiles.json` and a few tiles.

@@ -169,6 +169,59 @@ describe("the storage Worker", () => {
   });
 });
 
+/** The storage Worker with a cache in front that forgets nothing, as in production. */
+function cached(bucket: StubBucket) {
+  const env = makeEnv(bucket);
+  const kept = new Map<string, Response>();
+  return {
+    fetch: async (input: string) => {
+      const hit = kept.get(input);
+      if (hit) return hit.clone();
+      const res = await handle(new Request(input), env);
+      if (res.headers.get("Cache-Control") !== "no-store") {
+        kept.set(input, res.clone());
+      }
+      return res;
+    },
+  } as unknown as Fetcher;
+}
+
+describe("replacing the archive under the same key", () => {
+  it("never serves the old archive's tiles under the new version", async () => {
+    const bucket = bucketWith("old", "e1");
+    const STORAGE = cached(bucket);
+    const at = (version: string) =>
+      call(
+        "/v1/tiles/2/1/1.mvt",
+        // A new isolate each time, as after a deploy.
+        makeEnv(new StubBucket().put(KEY, archive("unused"), "e2"), {
+          STORAGE,
+          TILES_VERSION: version,
+        }),
+      );
+    expect(await (await at("1")).text()).toBe("old-b");
+    bucket.put(KEY, archive("a-new-archive"), "e2");
+    expect(await (await at("2")).text()).toBe("a-new-archive-b");
+  });
+
+  it("reads a doubted header from the bucket, never from the shared copy", async () => {
+    const bucket = bucketWith("old", "e1");
+    const STORAGE = cached(bucket);
+    // The shared cache still describes e1 and holds none of its tiles.
+    await STORAGE.fetch(
+      `${STORAGE_ORIGIN}${rangePath({ key: KEY, offset: 0, length: 16384 })}`,
+    );
+    const data = archive("a-new-archive");
+    bucket.put(KEY, data, "e2");
+    const isolate = () =>
+      makeEnv(new StubBucket().put(KEY, data, "e2"), { STORAGE });
+    const tile = await call("/v1/tiles/2/1/1.mvt", isolate());
+    expect(tile.status).toBe(200);
+    expect(await tile.text()).toBe("a-new-archive-b");
+    expect((await call("/v1/tiles.json", isolate())).status).toBe(200);
+  });
+});
+
 describe("the public Worker with the storage Worker behind it", () => {
   it("reads nothing from the bucket itself", async () => {
     const own = new StubBucket();
@@ -323,6 +376,25 @@ describe("preloading", () => {
     await call("/v1/tiles/0/0/0.mvt", env);
     expect(paths.length).toBeGreaterThan(2);
     for (const path of paths) expect(preloaded).toContain(path);
+  });
+
+  it("follows a replaced archive at once", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const bucket = bucketWith("old", "e1");
+    const env = makeEnv(bucket);
+    const run = async () => {
+      const paths: string[] = [];
+      await preload(env, async (path) => {
+        paths.push(path);
+        return new Response(null);
+      });
+      return paths.filter((p) => p.startsWith("/tile/"));
+    };
+    expect((await run()).every((p) => p.endsWith("etag=e1"))).toBe(true);
+    bucket.put(KEY, archive("a-new-archive"), "e2");
+    const after = await run();
+    expect(after.length).toBeGreaterThan(0);
+    expect(after.every((p) => p.endsWith("etag=e2"))).toBe(true);
   });
 
   it("carries on when some calls fail", async () => {

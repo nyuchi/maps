@@ -95,6 +95,14 @@ describe("CircuitBreaker", () => {
     expect(b.allow(6002)).toBe(true);
   });
 
+  it("does not wait for ever for a trial whose request went away", () => {
+    const b = new CircuitBreaker("t", opts);
+    for (const t of [0, 1, 2]) b.failure(t);
+    expect(b.allow(6000)).toBe(true);
+    expect(b.allow(10_999)).toBe(false);
+    expect(b.allow(11_000)).toBe(true);
+  });
+
   it("a failed trial opens it again", () => {
     const b = new CircuitBreaker("t", opts);
     for (const t of [0, 1, 2]) b.failure(t);

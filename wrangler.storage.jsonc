@@ -31,6 +31,9 @@
   "vars": {
     "TILES_KEY": "tiles/nyuchi-maps.pmtiles",
     "TILES_VERSION": "2",
+    // Less than the public Worker waits for this one (STORAGE_TIMEOUT_MS), so
+    // a slow bucket is reported and not merely timed out on.
+    "R2_TIMEOUT_MS": "2000",
   },
 
   "r2_buckets": [

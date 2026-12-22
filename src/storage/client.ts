@@ -23,7 +23,7 @@ import {
 
 const timeoutMs = (env: Env): number => {
   const n = Number(env.STORAGE_TIMEOUT_MS);
-  return Number.isFinite(n) && n >= 100 ? n : 3000;
+  return Number.isFinite(n) && n >= 100 ? n : 2500;
 };
 
 interface Reply {
@@ -32,11 +32,7 @@ interface Reply {
   body: ArrayBuffer;
 }
 
-async function ask(
-  env: Env,
-  path: string,
-  skipCache = false,
-): Promise<Reply | null> {
+async function ask(env: Env, path: string): Promise<Reply | null> {
   const storage = env.STORAGE;
   if (!storage) return null;
   const guard = breaker(env, "storage");
@@ -44,11 +40,13 @@ async function ask(
   try {
     const res = await storage.fetch(`${STORAGE_ORIGIN}${path}`, {
       signal: AbortSignal.timeout(timeoutMs(env)),
-      ...(skipCache ? { cache: "no-store" as const } : {}),
     });
     const body = await res.arrayBuffer();
     if (res.status >= 500) throw new Error(`HTTP ${res.status}`);
-    guard.success();
+    // An answer from the cache in front says nothing about the Worker behind
+    // it, so it does not wipe out the failures counted so far.
+    const cached = res.headers.get("Cf-Cache-Status") === "HIT";
+    if (!cached || guard.state() !== "closed") guard.success();
     return { status: res.status, headers: res.headers, body };
   } catch (err) {
     guard.failure();
@@ -67,13 +65,15 @@ export async function storedTile(
   return { data: reply.headers.get(EMPTY_TILE) ? null : reply.body };
 }
 
-/** One header, directory or metadata read. `refresh` skips the shared cache. */
+/** One header, directory or metadata read. */
 export async function storedRange(
   env: Env,
   range: RangeRef,
-  refresh = false,
 ): Promise<{ data: ArrayBuffer; etag?: string } | null> {
-  const reply = await ask(env, rangePath(range), refresh);
+  const reply = await ask(
+    env,
+    rangePath({ ...range, version: env.TILES_VERSION }),
+  );
   if (reply?.status !== 200) return null;
   const etag = reply.headers.get(OBJECT_ETAG);
   return { data: reply.body, ...(etag ? { etag } : {}) };

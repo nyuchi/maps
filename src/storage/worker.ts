@@ -4,6 +4,7 @@ import {
   DEFAULT_TILES_KEY,
   forgetArchive,
   openArchive,
+  openArchiveUncached,
   readRange,
 } from "../archive";
 import { guardedR2 } from "../breaker";
@@ -170,11 +171,18 @@ type Ask = (path: string) => Promise<Response>;
  */
 export async function preload(env: Env, ask: Ask): Promise<void> {
   const key = env.TILES_KEY || DEFAULT_TILES_KEY;
-  const header = await openArchive(env, key).getHeader();
+  // Straight from the bucket: right after a replacement, a remembered header
+  // would send the whole run to the old archive's tiles.
+  const header = await openArchiveUncached(env, key).getHeader();
   const etag = header.etag;
   if (!etag) return;
   const paths = [
-    rangePath({ key, offset: 0, length: HEADER_BYTES }),
+    rangePath({
+      key,
+      offset: 0,
+      length: HEADER_BYTES,
+      version: env.TILES_VERSION,
+    }),
     rangePath({
       key,
       offset: header.jsonMetadataOffset,

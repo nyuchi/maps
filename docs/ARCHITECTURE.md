@@ -91,14 +91,15 @@ It has no public address: only the `STORAGE` service binding reaches it.
   public Worker, which counts it (`src/usage.ts`) and spends rate limit on a
   miss of its own data centre's cache, before it asks the storage Worker. The
   storage Worker counts nothing, so preloading never shows up as use.
-- **Never a dependency.** If it is missing, slow (`STORAGE_TIMEOUT_MS`, 3000),
+- **Never a dependency.** If it is missing, slow (`STORAGE_TIMEOUT_MS`, 2500),
   failing, or its `storage` breaker is open, the public Worker reads R2 itself,
   as it did before (`src/storage/client.ts`).
 
 **Keys and tags.** The path and query are the cache key, built in one place
 (`src/storage/protocol.ts`). A tile's key names the archive's object key and its
 R2 ETag, so a new archive gets new keys and an old entry can be unused but never
-wrong. Everything cut from an archive carries the tag `archive-<etag>`, which
+wrong. The one read that cannot name the ETag, the header, names `TILES_VERSION`
+instead. Everything cut from an archive carries the tag `archive-<etag>`, which
 `ctx.cache.purge({ tags })` accepts from inside the storage Worker. The cache is
 shared across versions of the Worker (`cross_version_cache`), so a deploy does
 not empty it; a change to what it answers for the same key needs a purge.
@@ -114,8 +115,9 @@ read. After replacing the archive, call it at once with
 hit included, but a hit uses no CPU time. Only the public Worker's own misses
 reach it. Preloading adds about 500,000 a month.
 
-Its `TILES_KEY` and `TILES_VERSION` must match `wrangler.jsonc`. If they do not,
-preloading fills the wrong archive and nothing else breaks.
+Its `TILES_KEY` and `TILES_VERSION` must match `wrangler.jsonc`: change both files
+together. If they differ, preloading fills keys nobody asks for and nothing else
+breaks.
 
 ## Resilience
 
