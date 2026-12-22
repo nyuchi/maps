@@ -86,8 +86,8 @@ mod tests {
         assert!(CSP.contains("default-src 'none'") && CSP.contains("frame-ancestors 'none'"));
         assert!(!CSP.contains("unsafe-inline"));
         assert_eq!(CSP.matches("http").count(), 1);
-        assert!(CSP.contains(
-            "script-src 'self' https://static.cloudflareinsights.com/beacon.min.js/;"
-        ));
+        assert!(
+            CSP.contains("script-src 'self' https://static.cloudflareinsights.com/beacon.min.js/;")
+        );
     }
 }
