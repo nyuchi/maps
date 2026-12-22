@@ -45,10 +45,16 @@ new maplibregl.Map({
 
 What a caller should know:
 
-- **Limit:** 1,800 requests a minute per IP address (per /64 network on IPv6) on `/v1`. Tiles, glyphs and
+- **Limit:** 10,000 requests a minute per IP address (per /64 network on IPv6) on `/v1`. Tiles, glyphs and
   sprites served from the edge cache do not count. Over the limit the answer is
   `429` with `Retry-After: 60`. Requests signed with `X-Nyuchi-Origin` (our
-  own servers) are not limited by address.
+  own servers) are not limited by address. A separate limit against floods
+  counts every request, cached or not: 5,000 in 10 seconds from one address,
+  then `429` for 10 seconds.
+- **A busy app:** many users can share one address (a mobile network, an office),
+  and a server that fetches for its users has one address too. Keep a copy of
+  what you fetch, and if you still need more room, open an issue in this
+  repository and say roughly how many requests a minute you expect.
 - **Outages:** if storage is slow or failing the answer is `503` with
   `Retry-After`; cached tiles keep being served. See docs/ARCHITECTURE.md,
   "Resilience".
@@ -99,7 +105,7 @@ Behaviour worth knowing:
   coordinates or names are `400` and never reach R2.
 - Every path piece is validated against a strict pattern before it can form an
   R2 key, so there is no path traversal.
-- Per-IP rate limit on `/v1` through the `RATE_LIMITER` binding (1800 a minute;
+- Per-IP rate limit on `/v1` through the `RATE_LIMITER` binding (10,000 a minute;
   it fails open). Tiles count only when they miss the edge cache, and a request
   with no `CF-Connecting-IP` is not limited. `429` carries `Retry-After`.
 - CORS is open: every `/v1` route and `/health` answers any browser origin with
@@ -129,7 +135,7 @@ this first slice; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | ------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `MAPS_BUCKET`       | binding | The R2 bucket `nyuchi-maps` (tiles, fonts and sprites)                                                                                                                   |
 | `ASSETS`            | binding | Static assets (`public/`: the map page, MapLibre, bundles)                                                                                                               |
-| `RATE_LIMITER`      | binding | Workers rate limiting, 1800 requests a minute per client IP                                                                                                              |
+| `RATE_LIMITER`      | binding | Workers rate limiting, 10,000 requests a minute per client IP                                                                                                            |
 | `PUBLIC_BASE_URL`   | var     | Public origin for URLs in TileJSON and styles; `https://maps.nyuchi.com`                                                                                                 |
 | `ALLOWED_ORIGINS`   | var     | Comma-separated origins that may record region demand (not CORS, which is open, and not the embed, which any site may frame); `https://*.example.com` matches subdomains |
 | `TILES_VERSION`     | var     | Part of the edge cache key when there is no pointer; bump and deploy when that archive is replaced                                                                       |

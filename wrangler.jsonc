@@ -95,7 +95,7 @@
     {
       "name": "RATE_LIMITER",
       "namespace_id": "7402",
-      "simple": { "limit": 1800, "period": 60 },
+      "simple": { "limit": 10000, "period": 60 },
     },
   ],
 

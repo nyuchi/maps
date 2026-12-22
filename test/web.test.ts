@@ -478,7 +478,7 @@ describe("the built pages (real assets in workerd)", () => {
     expect(res.headers.get("Content-Type")).toContain("text/plain");
     expect(text).toContain("https://maps.nyuchi.com/v1/styles/light.json");
     expect(text).toContain("Access-Control-Allow-Origin: *");
-    expect(text).toContain("1,800 requests a minute per IP address");
+    expect(text).toContain("10,000 requests a minute per IP address");
   });
 
   it("serves the Nyuchi mark as the favicon, for light and dark", async () => {
@@ -524,7 +524,7 @@ describe("what the pages say", () => {
     // any website, with the limit and what still needs approval.
     expect(text).toContain("https://maps.nyuchi.com/v1/tiles.json");
     expect(text).toContain("open to any website");
-    expect(text).toContain("1,800 requests a minute");
+    expect(text).toContain("10,000 requests a minute");
     expect(text).not.toContain("not for you to build on");
     // The snippets that exist, and only those.
     for (const name of ["MapLibre GL JS", "Leaflet", "OpenLayers", "curl"]) {

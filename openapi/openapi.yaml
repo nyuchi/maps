@@ -12,9 +12,10 @@ info:
     (read-only, no credentials), so any website may use the API from the browser.
     No key is needed and there is no list of sites to join.
 
-    Each client IP may make 1800 `/v1` requests a minute; tiles served from the
+    Each client IP may make 10,000 `/v1` requests a minute; tiles served from the
     edge cache do not count. Over the limit the answer is `429` with
-    `Retry-After`. Any site may frame `/embed/`. Building new areas on
+    `Retry-After`. If your app needs more room, open an issue at
+    https://github.com/nyuchi/maps/issues. Any site may frame `/embed/`. Building new areas on
     demand is the only thing that needs a site to be listed first.
 
     Origin authentication (`ORIGIN_AUTH`) runs in `log` mode in production: it
