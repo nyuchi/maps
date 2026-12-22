@@ -14,6 +14,7 @@ import {
   MAPLIBRE_WORKER,
   PAGES,
   EMBED_CSP,
+  embedFonts,
   mapPreloads,
 } from "../src/web";
 import { ALLOWED, StubBucket, call, makeEnv, stubAssets } from "./helpers";
@@ -183,18 +184,36 @@ describe("loading the map early", () => {
       "/v1/sprites/dark@2x.json",
       "/v1/sprites/dark@2x.png",
       MAPLIBRE_WORKER,
+      "/v1/fonts/Noto%20Sans%20Italic/0-255.pbf",
     ]);
     // Nothing chosen: the visitor's own setting decides, as in embed.js.
-    const open = (await call("/embed/", env)).headers.get("Link")!;
+    const open = (await call("/explorer/", env)).headers.get("Link")!;
     expect(open).toContain(
       '</v1/styles/light.json>; rel=preload; as=fetch; crossorigin; media="(prefers-color-scheme: light)"',
     );
     expect(open).toContain(
       '</v1/styles/dark.json>; rel=preload; as=fetch; crossorigin; media="(prefers-color-scheme: dark)"',
     );
-    expect((await call("/explorer/", env)).headers.get("Link")).toBe(open);
+    expect((await call("/embed/", env)).headers.get("Link")).toBe(
+      mapPreloads(null, null, ["Italic"]),
+    );
     for (const path of PAGES.filter((p) => p !== "/explorer/")) {
       expect((await call(path, env)).headers.get("Link"), path).toBeNull();
+    }
+  });
+
+  it("names the fonts an embed opens with", () => {
+    const all = ["Regular", "Medium", "Italic"];
+    expect(embedFonts("31.05,-17.83", null)).toEqual(all);
+    expect(embedFonts("31.05,-17.83", "12")).toEqual(all);
+    expect(embedFonts(null, "6")).toEqual(all);
+    for (const [center, zoom] of [
+      [null, null],
+      [null, "x"],
+      ["31.05,-17.83", "4"],
+      ["31.05,-17.83", "<x>"],
+    ] as const) {
+      expect(embedFonts(center, zoom)).toEqual(["Italic"]);
     }
   });
 

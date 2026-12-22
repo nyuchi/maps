@@ -231,7 +231,7 @@ writes the large files a second time as `<name>.br`, compressed as hard as Brotl
 can, and `siteAsset` (`src/web.ts`) sends that copy to clients that take Brotli:
 a fifth smaller than what Cloudflare compresses on the fly. And `/explorer/` and
 `/embed/` carry a `Link: rel=preload` header (`mapPreloads`) naming what the map
-asks for once its script runs (TileJSON, style, icons, worker), so none of it
+asks for once its script runs (TileJSON, style, icons, worker, and an embed's fonts), so none of it
 waits for the script. The worker's address there must match the pinned MapLibre; a
 test checks it.
 

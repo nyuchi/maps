@@ -72,10 +72,26 @@ pub fn asset_varies(path: &str) -> bool {
 pub const MAPLIBRE_WORKER: &str =
     "/assets/vendor/maplibre-gl/6.19.0/maplibre-gl-worker.mjs?v=6.19.0";
 
+/// The label fonts an embed will need at once (mirrors `embedFonts` in
+/// `src/web.ts`).
+#[must_use]
+pub fn embed_fonts(center: Option<&str>, zoom: Option<&str>) -> &'static [&'static str] {
+    let zoom = match zoom.map(str::trim).filter(|z| !z.is_empty()) {
+        Some(z) => z.parse::<f64>().unwrap_or(0.0),
+        None if center.is_some_and(|c| !c.is_empty()) => 11.0,
+        None => 0.0,
+    };
+    if zoom >= 6.0 {
+        &["Regular", "Medium", "Italic"]
+    } else {
+        &["Italic"]
+    }
+}
+
 /// `Link` header of `/explorer/` and `/embed/`: what `MapLibre` will ask for
 /// once it runs (mirrors `mapPreloads` in `src/web.ts`).
 #[must_use]
-pub fn map_preloads(style: Option<&str>, lang: Option<&str>) -> String {
+pub fn map_preloads(style: Option<&str>, lang: Option<&str>, fonts: &[&str]) -> String {
     fn preload(href: &str, media: &[&str], low: bool) -> String {
         let mut out = format!("<{href}>; rel=preload; as=fetch; crossorigin");
         if !media.is_empty() {
@@ -117,6 +133,13 @@ pub fn map_preloads(style: Option<&str>, lang: Option<&str>) -> String {
         links.push(preload(&format!("/v1/sprites/{name}@2x.png"), &sharp, true));
     }
     links.push(preload(MAPLIBRE_WORKER, &[], true));
+    for font in fonts {
+        links.push(preload(
+            &format!("/v1/fonts/Noto%20Sans%20{font}/0-255.pbf"),
+            &[],
+            true,
+        ));
+    }
     links.join(", ")
 }
 
@@ -149,17 +172,24 @@ mod tests {
     #[test]
     fn preloads_follow_the_address() {
         assert_eq!(
-            map_preloads(Some("dark"), Some("sw")),
+            map_preloads(Some("dark"), Some("sw"), &[]),
             "</v1/tiles.json>; rel=preload; as=fetch; crossorigin, \
              </v1/styles/dark.json?lang=sw>; rel=preload; as=fetch; crossorigin, \
              </v1/sprites/dark@2x.json>; rel=preload; as=fetch; crossorigin; media=\"(min-resolution: 1.01dppx)\"; fetchpriority=low, \
              </v1/sprites/dark@2x.png>; rel=preload; as=fetch; crossorigin; media=\"(min-resolution: 1.01dppx)\"; fetchpriority=low, \
              </assets/vendor/maplibre-gl/6.19.0/maplibre-gl-worker.mjs?v=6.19.0>; rel=preload; as=fetch; crossorigin; fetchpriority=low"
         );
-        let open = map_preloads(Some("<x>"), Some("en>; rel=x"));
-        assert_eq!(open, map_preloads(None, None));
+        let open = map_preloads(Some("<x>"), Some("en>; rel=x"), &[]);
+        assert_eq!(open, map_preloads(None, None, &[]));
         assert!(open.contains("light.json>; rel=preload; as=fetch; crossorigin; media=\"(prefers-color-scheme: light)\""));
         assert!(open.contains("dark.json>"));
+        let fonts = embed_fonts(Some("31,-17"), None);
+        assert_eq!(fonts.len(), 3);
+        assert_eq!(embed_fonts(Some("31,-17"), Some("4")), ["Italic"]);
+        assert_eq!(embed_fonts(None, Some("x")), ["Italic"]);
+        assert!(
+            map_preloads(None, None, fonts).contains("</v1/fonts/Noto%20Sans%20Medium/0-255.pbf>")
+        );
     }
 
     #[test]

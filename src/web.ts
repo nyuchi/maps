@@ -93,6 +93,18 @@ export const MAPLIBRE_WORKER =
   "/assets/vendor/maplibre-gl/6.19.0/maplibre-gl-worker.mjs?v=6.19.0";
 
 /**
+ * The label fonts an embed will need at once: all three from town level down,
+ * one when it opens on whole countries. Same defaults as embed.js.
+ */
+export function embedFonts(
+  center: string | null,
+  zoomText: string | null,
+): string[] {
+  const zoom = zoomText?.trim() ? Number(zoomText) : center ? 11 : 0;
+  return zoom >= 6 ? ["Regular", "Medium", "Italic"] : ["Italic"];
+}
+
+/**
  * `Link` header of the two pages that open straight on a map: what MapLibre
  * will ask for once it runs. Its own script takes seconds on a phone, and
  * without this the style, the TileJSON, the icons and the worker each wait for
@@ -100,7 +112,11 @@ export const MAPLIBRE_WORKER =
  * style. `media` picks light or dark as the page does when nothing else says,
  * and the sharp icons only for the screens that use them.
  */
-export function mapPreloads(style: string | null, lang: string | null): string {
+export function mapPreloads(
+  style: string | null,
+  lang: string | null,
+  fonts: string[] = [],
+): string {
   const only = style === "light" || style === "dark" ? style : null;
   const validLang = lang ? parseLang(lang) : null;
   const query = validLang ? `?lang=${validLang}` : "";
@@ -125,6 +141,9 @@ export function mapPreloads(style: string | null, lang: string | null): string {
       ];
     }),
     preload(MAPLIBRE_WORKER, [], true),
+    ...fonts.map((f) =>
+      preload(`/v1/fonts/Noto%20Sans%20${f}/0-255.pbf`, [], true),
+    ),
   ].join(", ");
 }
 
@@ -171,6 +190,7 @@ export function embedPage(c: Ctx): Promise<Response> {
     Link: mapPreloads(
       c.req.query("style") ?? null,
       c.req.query("lang") ?? null,
+      embedFonts(c.req.query("center") ?? null, c.req.query("zoom") ?? null),
     ),
     "Content-Security-Policy": EMBED_CSP,
     "Referrer-Policy": "no-referrer",

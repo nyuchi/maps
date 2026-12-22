@@ -50,6 +50,7 @@ export function corpus({ sign, builderToken, authMode, prod = false }) {
   get("/explorer?x=1");
   get("/explorer/?lang=sw");
   get("/embed/?style=dark&lang=sw");
+  get("/embed/?center=31.05,-17.83");
   get("/embed/?style=%3Cx%3E&lang=EN");
   get("/embed/", { Origin: ORIGIN_OK });
   get("/openapi.json", { "If-None-Match": "*" });
