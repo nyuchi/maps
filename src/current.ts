@@ -6,7 +6,7 @@ import type { Env } from "./types";
  * Which base-map archive is live, chosen by an object in the bucket rather
  * than by a deploy-time var.
  *
- * The weekly refresh (`.github/workflows/tiles-refresh.yml`) uploads a new
+ * The weekly refresh (the tiles Workflow, src/refresh/) uploads a new
  * archive under its own key, checks it, and only then rewrites this pointer.
  * A deploy never touches R2, so the switch survives deploys; rolling back is
  * rewriting the pointer to the previous archive. The pointer's `version` is
@@ -100,7 +100,7 @@ export function fromVars(env: Env, defaultKey: string): CurrentArchive {
 export async function currentArchive(
   env: Env,
   defaultKey: string,
-): Promise<CurrentArchive> {
+): Promise<Pointer> {
   const now = Date.now();
   const have = held.get(env.MAPS_BUCKET);
   if (have && now - have.at < POINTER_TTL_MS) {

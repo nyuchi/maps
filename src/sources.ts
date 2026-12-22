@@ -1,5 +1,5 @@
 import { DEFAULT_TILES_KEY } from "./archive";
-import { currentArchive, type CurrentArchive } from "./current";
+import { currentArchive, type Pointer } from "./current";
 import type { Env } from "./types";
 
 /**
@@ -46,7 +46,7 @@ export function sourceKey(env: Env, def: SourceDef): string {
 export async function resolveSource(
   env: Env,
   def: SourceDef,
-): Promise<CurrentArchive> {
+): Promise<Pointer> {
   if (def.pointer) return currentArchive(env, sourceKey(env, def));
   return { key: sourceKey(env, def), version: env.TILES_VERSION ?? "" };
 }

@@ -1,0 +1,114 @@
+# The tiles Workflow
+
+One Cloudflare Workflow, `nyuchi-maps-tiles` (class `TilesWorkflow` in
+[`src/refresh/workflow.ts`](../src/refresh/workflow.ts)), keeps the map's
+OpenStreetMap data current. It is part of the `nyuchi-maps` Worker, is created
+and scheduled by the deploy from `wrangler.jsonc`, and writes to R2 through the
+`MAPS_BUCKET` binding, so it needs no API token, no GitHub and no server.
+
+It does two jobs with one extract engine:
+
+| Job       | When                                                                                     | What it writes                                                               |
+| --------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `refresh` | Mondays 03:40 UTC (`40 3 * * 1`)                                                         | `tiles/basemap/<build>-<run>.pmtiles`, then the pointer `tiles/current.json` |
+| `regions` | When demand queues a cell (started by the Worker), and every 30 minutes (`*/30 * * * *`) | `tiles/regions/6-<x>-<y>-<build>.pmtiles`, published through the ledger      |
+
+Two more modes are started by hand: `dry-run` and `rollback` (below).
+
+## The extract
+
+The source is the newest Protomaps daily planet build (schema 4.x, the one
+`@protomaps/basemaps` 5.x styles read), listed at
+`https://build-metadata.protomaps.dev/builds.json` and read with HTTP range
+requests from `build.protomaps.com`. It is never downloaded whole, and every
+read must come from the same file (same ETag) or the run stops.
+
+[`src/refresh/extract.ts`](../src/refresh/extract.ts) works in phases, each one
+or more Workflow steps that keep their bulk data in temporary objects under
+`tiles/tmp/<run>/` and pass only small JSON to the next step:
+
+1. **Read the source**: header, root directory, metadata.
+2. **Directories**: read the build's leaf directories that touch the regions
+   and keep every tile, at every zoom from 0 to 14, whose area overlaps a
+   region polygon ([`cover.ts`](../src/refresh/cover.ts): Africa and South
+   East Asia from [`scripts/extract-regions.geojson`](../scripts/extract-regions.geojson),
+   about 15.7 million tiles; or one z6 cell for a region build). Each kept tile
+   gets its offset in the new archive. The planet stores a repeated tile (open
+   sea, empty land) once and points every copy at it; the new archive does the
+   same.
+3. **Leaves and root**: write the new leaf directories (a few thousand entries
+   each) and a root that fits in the first 16 KiB.
+4. **Copy**: stream header, root, metadata, tile data and leaf directories into
+   an R2 multipart upload in 16 MiB parts, 64 MiB per step.
+
+The new archive is clustered (tile data in tile-id order), so the serving path
+reads a tile with at most one cached header read, one cached leaf read and one
+tile read, as with the archive it replaces.
+
+Every step can be retried on its own: it reads the state its predecessor
+left and writes under names that are fixed by the step, so a retry repeats the
+same writes. Temporary objects are removed at the end of the run, failed or not.
+
+## The weekly refresh
+
+1. Choose the newest build. Skip when the live archive already has it, or when
+   it is the build a rollback held back. Stop when its schema is not 4.x.
+2. Extract into `tiles/basemap/<build>-<run>.pmtiles`.
+3. Check it: MVT, gzip, zooms 0 to 14, clustered, bounds covering both
+   regions, at least 4 GB and 80 to 125% of the live archive, and z0, z8 and
+   z14 tiles at ten places byte for byte equal to the build. The archive is
+   also opened with the reader the API serves with.
+4. Rewrite `tiles/current.json`, only if nobody changed it since step 1.
+5. Wait 90 seconds (every isolate re-reads the pointer within a minute), then
+   fetch sample tiles through the Worker. If any comes from another archive,
+   switch back and fail.
+6. Delete refreshed archives that are neither live nor previous and were
+   uploaded more than 14 days ago. `tiles/nyuchi-maps.pmtiles` is never
+   deleted.
+
+After the switch, tiles cached under the previous version answer misses for
+three days while the new tiles are read and cached in the background, so the
+map does not go cold (`X-Tile-Cache: previous` marks those answers).
+
+## Region builds
+
+Replaces the external region builder for the queue in
+[`docs/ondemand-regions.md`](ondemand-regions.md): a run claims up to three
+queued cells from the `DemandLedger`, cuts each from the newest build,
+refuses one over 1 GiB, and publishes it with the ledger's `complete`, which
+checks the archive and writes `tiles/regions.json`. A failure goes back to the
+ledger with `fail`, which retries with back-off and marks the cell dead after
+four attempts. The ledger's lease keeps two builders from taking the same
+cell, so the old builder can keep running until it is switched off.
+
+## By hand
+
+From the dashboard (Workers & Pages, Workflows, `nyuchi-maps-tiles`, Trigger)
+or with Wrangler:
+
+```sh
+npx wrangler workflows trigger nyuchi-maps-tiles '{"mode":"dry-run"}'
+npx wrangler workflows trigger nyuchi-maps-tiles '{"mode":"refresh","build":"20261220","force":true}'
+npx wrangler workflows trigger nyuchi-maps-tiles '{"mode":"rollback"}'
+```
+
+- `dry-run` cuts the z6 cell around Harare from the newest build into a
+  temporary object, compares the sample tiles with the build, reports, and
+  deletes it. It changes nothing the map uses: the first thing to run after a
+  deploy.
+- `rollback` points the map back at the previous archive under a fresh
+  version, and the weekly run skips builds up to the rolled-back one.
+
+## Watching it
+
+Each run logs one line, `{"event":"maps.refresh","mode":...,"result":"ok"|"failed",...}`,
+to Workers Observability; an alert on `result = failed` is the owner's to add.
+The Workflow's run history in the dashboard shows every step, its output and
+its retries.
+
+## Limits that matter
+
+Workers Paid is assumed: the Free plan's 1,024 steps and 10 ms of CPU would
+not carry a 7.8 GB extract. A weekly run is about 150 to 300 steps, each well
+under the default 30 seconds of CPU and 128 MB of memory, and a few thousand
+subrequests in all.

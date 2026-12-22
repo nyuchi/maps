@@ -267,6 +267,14 @@ Protomaps, comes before turning it on.
 
 ## 7. The region builder (`nyuchi/maps-region-builder`)
 
+Since December 2026 the tiles Workflow in this Worker builds queued cells too
+([`docs/tiles-refresh.md`](tiles-refresh.md), "Region builds"): it calls the
+ledger's `claim`, `complete` and `fail` directly instead of over HTTP, and
+cuts the cell with the same extract engine as the weekly refresh. The
+builder below and its internal routes still work; leases keep the two from
+building the same cell, and the builder can be switched off once the Workflow
+has built a few cells.
+
 A Rust service, private first, Apache-2.0, run as a container on the owner's
 Coolify. It is the only thing that reads the planet build.
 
