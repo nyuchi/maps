@@ -26,7 +26,7 @@ use crate::fault::{Fault, R};
 use crate::js::{self, Body, json_error, json_response};
 use crate::r2::R2Source;
 use crate::regions;
-use crate::web::{self, Kind};
+use crate::web::{self, Kind, MapQuery};
 use crate::{edge, log_error, log_event};
 
 const OPENAPI_JSON: &str = include_str!("../../maps-core/golden/openapi.json");
@@ -148,6 +148,22 @@ impl App {
 
     fn path(&self) -> &str {
         self.url.path()
+    }
+
+    /// What a page address says about its map, for its preloads.
+    fn map_query(&self) -> MapQuery {
+        let first = |name: &str| {
+            self.url
+                .query_pairs()
+                .find(|(k, _)| k == name)
+                .map(|(_, v)| v.into_owned())
+        };
+        MapQuery {
+            style: first("style"),
+            lang: first("lang"),
+            center: first("center"),
+            zoom: first("zoom"),
+        }
     }
 
     /// `target` for origin auth: path plus query as received.
@@ -324,15 +340,17 @@ impl App {
                 }
                 "/embed" => return self.redirect("/embed/"),
                 "/favicon.png" | "/favicon-dark.png" | "/robots.txt" | "/llms.txt" => {
-                    return web::serve(&self.env, &self.req, path, Kind::File).await;
+                    return web::serve(&self.env, &self.req, path, Kind::File, MapQuery::default())
+                        .await;
                 }
                 "/embed/" => {
-                    return web::serve(&self.env, &self.req, path, Kind::Embed).await;
+                    return web::serve(&self.env, &self.req, path, Kind::Embed, self.map_query())
+                        .await;
                 }
                 _ => {}
             }
             if policy::PAGES.contains(&path) {
-                return web::serve(&self.env, &self.req, path, Kind::Page).await;
+                return web::serve(&self.env, &self.req, path, Kind::Page, self.map_query()).await;
             }
             for page in policy::PAGES.iter().skip(1) {
                 if path == page.trim_end_matches('/') {
@@ -340,7 +358,8 @@ impl App {
                 }
             }
             if path == "/assets" || path.starts_with("/assets/") {
-                return web::serve(&self.env, &self.req, path, Kind::Asset).await;
+                return web::serve(&self.env, &self.req, path, Kind::Asset, MapQuery::default())
+                    .await;
             }
         }
 

@@ -11,8 +11,11 @@ import {
   CACHE_IMMUTABLE,
   CACHE_STATIC,
   CSP,
+  MAPLIBRE_WORKER,
   PAGES,
   EMBED_CSP,
+  embedFonts,
+  mapPreloads,
 } from "../src/web";
 import { ALLOWED, StubBucket, call, makeEnv, stubAssets } from "./helpers";
 
@@ -165,6 +168,111 @@ describe("the dashboard pages (stubbed assets)", () => {
     const style = await call("/v1/styles/light.json", env);
     expect(style.status).toBe(200);
     expect(style.headers.get("Content-Security-Policy")).toBeNull();
+  });
+});
+
+describe("loading the map early", () => {
+  const targets = (link: string | null) =>
+    [...(link ?? "").matchAll(/<([^>]+)>/g)].map((m) => m[1]);
+
+  it("names what the map will ask for on the pages that open on one", async () => {
+    const env = envWithAssets();
+    const embed = await call("/embed/?style=dark&lang=sw", env);
+    expect(targets(embed.headers.get("Link"))).toEqual([
+      "/v1/tiles.json",
+      "/v1/styles/dark.json?lang=sw",
+      "/v1/sprites/dark@2x.json",
+      "/v1/sprites/dark@2x.png",
+      MAPLIBRE_WORKER,
+      "/v1/fonts/Noto%20Sans%20Italic/0-255.pbf",
+    ]);
+    // Nothing chosen: the visitor's own setting decides, as in embed.js.
+    const open = (await call("/explorer/", env)).headers.get("Link")!;
+    expect(open).toContain(
+      '</v1/styles/light.json>; rel=preload; as=fetch; crossorigin; media="(prefers-color-scheme: light)"',
+    );
+    expect(open).toContain(
+      '</v1/styles/dark.json>; rel=preload; as=fetch; crossorigin; media="(prefers-color-scheme: dark)"',
+    );
+    expect((await call("/embed/", env)).headers.get("Link")).toBe(
+      mapPreloads(null, null, ["Italic"]),
+    );
+    for (const path of PAGES.filter((p) => p !== "/explorer/")) {
+      expect((await call(path, env)).headers.get("Link"), path).toBeNull();
+    }
+  });
+
+  it("names the fonts an embed opens with", () => {
+    const all = ["Regular", "Medium", "Italic"];
+    expect(embedFonts("31.05,-17.83", null)).toEqual(all);
+    expect(embedFonts("31.05,-17.83", "12")).toEqual(all);
+    expect(embedFonts(null, "6")).toEqual(all);
+    for (const [center, zoom] of [
+      [null, null],
+      [null, "x"],
+      ["31.05,-17.83", "4"],
+      ["31.05,-17.83", "<x>"],
+    ] as const) {
+      expect(embedFonts(center, zoom)).toEqual(["Italic"]);
+    }
+  });
+
+  it("puts nothing else from the address in the header", () => {
+    expect(mapPreloads("x>; rel=preload", "en>, <https://evil.example")).toBe(
+      mapPreloads(null, null),
+    );
+  });
+
+  it("names files that exist, with the pinned MapLibre's worker", async () => {
+    expect(MAPLIBRE_WORKER).toBe(
+      `/assets/vendor/maplibre-gl/${MAPLIBRE}/maplibre-gl-worker.mjs?v=${MAPLIBRE}`,
+    );
+    const res = await SELF.fetch(`${ORIGIN}${MAPLIBRE_WORKER}`);
+    expect(res.status).toBe(200);
+    await res.arrayBuffer();
+  });
+});
+
+describe("compressed copies of the large files", () => {
+  const env = () =>
+    makeEnv(new StubBucket(), {
+      ASSETS: stubAssets({
+        [VERSIONED]: "export {}",
+        [`${VERSIONED}.br`]: "brotli bytes",
+        [HASHED]: "a{}",
+      }),
+    });
+  const accept = (value: string, more: Record<string, string> = {}) => ({
+    headers: { "Accept-Encoding": value, ...more },
+  });
+
+  it("go to clients that take Brotli", async () => {
+    const res = await call(VERSIONED, env(), accept("gzip, deflate, br, zstd"));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Encoding")).toBe("br");
+    expect(res.headers.get("Content-Type")).toContain("text/javascript");
+    expect(res.headers.get("Cache-Control")).toBe(CACHE_IMMUTABLE);
+    expect(res.headers.get("Vary")).toBe("Accept-Encoding");
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(await res.text()).toBe("brotli bytes");
+  });
+
+  it("go to nobody else", async () => {
+    for (const init of [
+      undefined,
+      accept("gzip"),
+      accept("gzip, br;q=0"),
+      accept("br", { Range: "bytes=0-1" }),
+    ]) {
+      const res = await call(VERSIONED, env(), init);
+      expect(res.headers.get("Content-Encoding")).toBeNull();
+      expect(res.headers.get("Vary")).toBe("Accept-Encoding");
+      expect(await res.text()).toBe("export {}");
+    }
+    // No compressed copy: the file itself.
+    const css = await call(HASHED, env(), accept("br"));
+    expect(css.headers.get("Content-Encoding")).toBeNull();
+    expect(await css.text()).toBe("a{}");
   });
 });
 

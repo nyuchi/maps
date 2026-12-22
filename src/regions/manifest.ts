@@ -146,6 +146,22 @@ async function readManifest(env: Env): Promise<string | null> {
   return new TextDecoder().decode(buf);
 }
 
+/**
+ * Take a manifest that came with the start of the map (src/start.ts), so the
+ * first tile does not wait for it. `null` means the bucket holds none. Anything
+ * invalid is left for loadManifest to read and judge.
+ */
+export function primeManifest(env: Env, text: string | null): void {
+  const ttl = manifestTtlMs(env);
+  const now = Date.now();
+  const have = loaded.get(env.MAPS_BUCKET);
+  if (ttl <= 0 || (have && now - have.at < ttl)) return;
+  const manifest = text === null ? EMPTY_MANIFEST : parseManifest(text);
+  if (!manifest) return;
+  loaded.set(env.MAPS_BUCKET, index(manifest, now));
+  if (text !== null) storeManifest(env, manifestKey(env), text);
+}
+
 /** Read the manifest again and replace the data centre's copy, if it is valid. */
 async function refreshStored(env: Env): Promise<void> {
   const text = await readManifest(env);

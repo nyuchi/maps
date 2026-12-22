@@ -7,8 +7,12 @@ import {
   STORAGE_ORIGIN,
   objectPath,
   rangePath,
+  startPath,
   tilePath,
+  unpackStart,
   type RangeRef,
+  type Start,
+  type StartRef,
   type TileRef,
 } from "./protocol";
 
@@ -89,4 +93,13 @@ export async function storedObject(
   if (reply?.status !== 200) return null;
   const etag = reply.headers.get(OBJECT_ETAG);
   return { data: reply.body, ...(etag ? { etag } : {}) };
+}
+
+/** The pointer, the manifest and the live archive's header in one trip. */
+export async function storedStart(
+  env: Env,
+  start: StartRef,
+): Promise<Start | null> {
+  const reply = await ask(env, startPath(start));
+  return reply?.status === 200 ? unpackStart(reply.body) : null;
 }

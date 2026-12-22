@@ -31,6 +31,7 @@ if (!A || !B) throw new Error("--a and --b are required");
 const COMPARE = [
   "content-type",
   "cache-control",
+  "link",
   "etag",
   "content-encoding",
   "vary",

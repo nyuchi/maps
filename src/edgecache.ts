@@ -89,6 +89,58 @@ export interface ArchiveBytes {
   etag?: string;
 }
 
+interface ArchiveRange {
+  key: string;
+  offset: number;
+  length: number;
+  etag?: string;
+}
+
+const archiveKey = (env: Env, range: ArchiveRange): Request =>
+  keyFor(env, "archive", {
+    key: range.key,
+    ...(range.etag ? { etag: range.etag } : { v: env.TILES_VERSION ?? "" }),
+    offset: String(range.offset),
+    length: String(range.length),
+  });
+
+const storeArchive = (
+  cache: Cache,
+  key: Request,
+  range: ArchiveRange,
+  bytes: ArchiveBytes,
+): void =>
+  store(
+    cache,
+    key,
+    bytes.data,
+    range.etag ? DIRECTORY_TTL_SECONDS : HEADER_TTL_SECONDS,
+    bytes.etag ? { [ARCHIVE_ETAG]: bytes.etag } : {},
+  );
+
+/** Parts handed over by primeArchive, for the request that brought them. */
+const primed = new WeakMap<R2Bucket, Map<string, ArchiveBytes>>();
+
+/**
+ * Take parts of an archive that arrived together (src/start.ts) as if each had
+ * been read here: stored for the data centre, and held in memory because the
+ * same request reads them next, before the store has finished.
+ */
+export function primeArchive(
+  env: Env,
+  parts: readonly (readonly [ArchiveRange, ArchiveBytes])[],
+): void {
+  const cache = edgeCache(env);
+  if (!cache) return;
+  const held = new Map<string, ArchiveBytes>();
+  for (const [range, bytes] of parts) {
+    const key = archiveKey(env, range);
+    held.set(key.url, bytes);
+    storeArchive(cache, key, range, bytes);
+  }
+  primed.set(env.MAPS_BUCKET, held);
+}
+
 /**
  * One header, directory or metadata read of an archive. With an `etag` the
  * entry is keyed by it. Without one it is the header, the read that learns the
@@ -97,19 +149,19 @@ export interface ArchiveBytes {
  */
 export async function archiveBytes(
   env: Env,
-  range: { key: string; offset: number; length: number; etag?: string },
+  range: ArchiveRange,
   load: () => Promise<ArchiveBytes>,
   refresh = false,
 ): Promise<ArchiveBytes> {
   const cache = edgeCache(env);
   if (!cache) return load();
-  const key = keyFor(env, "archive", {
-    key: range.key,
-    ...(range.etag ? { etag: range.etag } : { v: env.TILES_VERSION ?? "" }),
-    offset: String(range.offset),
-    length: String(range.length),
-  });
-  if (!refresh) {
+  const key = archiveKey(env, range);
+  const held = primed.get(env.MAPS_BUCKET);
+  if (refresh) {
+    held?.delete(key.url);
+  } else {
+    const kept = held?.get(key.url);
+    if (kept) return kept;
     const hit = await read(cache, key);
     if (hit) {
       const etag = hit.headers.get(ARCHIVE_ETAG);
@@ -120,13 +172,7 @@ export async function archiveBytes(
     }
   }
   const fresh = await load();
-  store(
-    cache,
-    key,
-    fresh.data,
-    range.etag ? DIRECTORY_TTL_SECONDS : HEADER_TTL_SECONDS,
-    fresh.etag ? { [ARCHIVE_ETAG]: fresh.etag } : {},
-  );
+  storeArchive(cache, key, range, fresh);
   return fresh;
 }
 

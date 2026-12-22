@@ -1,6 +1,7 @@
 import { guardedR2 } from "./breaker";
 import { background, storePointer, storedPointer } from "./edgecache";
 import { logEvent } from "./regions/config";
+import { loadStart } from "./start";
 import { storedObject } from "./storage/client";
 import type { Env } from "./types";
 
@@ -125,6 +126,21 @@ export async function currentArchive(
       if (stored.ageMs >= POINTER_TTL_MS) {
         background(fromBucket(env, defaultKey, have));
       }
+      return parsed ?? fromVars(env, defaultKey);
+    }
+  }
+  // Nothing kept here: this data centre is starting cold, so take the pointer
+  // together with what the request needs after it.
+  const started = await loadStart(env, {
+    key: fromVars(env, defaultKey).key,
+    pointer: pointerKey(env),
+  });
+  if (started) {
+    const { pointer: text } = started;
+    const parsed = text === null ? null : parsePointer(text);
+    if (text === null || parsed) {
+      held.set(env.MAPS_BUCKET, { at: now, pointer: parsed });
+      storePointer(env, pointerKey(env), text ?? "");
       return parsed ?? fromVars(env, defaultKey);
     }
   }

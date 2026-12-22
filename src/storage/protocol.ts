@@ -44,6 +44,88 @@ export const rangePath = (r: RangeRef): string =>
 
 export const objectPath = (key: string): string => `/object?${query({ key })}`;
 
+export interface StartRef {
+  /** The archive when there is no pointer object (TILES_KEY). */
+  key: string;
+  /** TILES_VERSION, as in RangeRef. */
+  version: string;
+  /** Object keys of the live-archive pointer and the regions manifest. */
+  pointer: string;
+  manifest: string;
+}
+
+export const startPath = (s: StartRef): string =>
+  `/start?${query({ key: s.key, v: s.version, pointer: s.pointer, manifest: s.manifest })}`;
+
+/**
+ * Everything a data centre needs before its first tile, in one answer. Each
+ * part names the next (the pointer names the archive, its header the metadata
+ * block), so far from the bucket they used to cost a full trip each.
+ */
+export interface Start {
+  /** The pointer object's text; null when there is none. */
+  pointer: string | null;
+  /** The manifest's text; null when there is none, absent when not sent. */
+  manifest?: string | null;
+  /** The live archive, its ETag and its first HEADER_BYTES. */
+  key: string;
+  etag: string;
+  header: ArrayBuffer;
+  /** The archive's JSON metadata block, as stored; null when not sent. */
+  metadata: { offset: number; data: ArrayBuffer } | null;
+}
+
+/** A length, that many bytes of JSON, then the header and the metadata. */
+export function packStart(start: Start): ArrayBuffer {
+  const { header, metadata, ...rest } = start;
+  const head = new TextEncoder().encode(
+    JSON.stringify({
+      ...rest,
+      header: header.byteLength,
+      metadata: metadata?.offset ?? null,
+    }),
+  );
+  const out = new Uint8Array(
+    4 + head.byteLength + header.byteLength + (metadata?.data.byteLength ?? 0),
+  );
+  new DataView(out.buffer).setUint32(0, head.byteLength, true);
+  out.set(head, 4);
+  out.set(new Uint8Array(header), 4 + head.byteLength);
+  if (metadata) {
+    out.set(
+      new Uint8Array(metadata.data),
+      4 + head.byteLength + header.byteLength,
+    );
+  }
+  return out.buffer;
+}
+
+/** The reverse; null for anything packStart did not write. */
+export function unpackStart(bytes: ArrayBuffer): Start | null {
+  try {
+    const body = 4 + new DataView(bytes).getUint32(0, true);
+    const { header, metadata, ...rest } = JSON.parse(
+      new TextDecoder().decode(bytes.slice(4, body)),
+    ) as Omit<Start, "header" | "metadata"> & {
+      header: number;
+      metadata: number | null;
+    };
+    if (!rest.key || !rest.etag || body + header > bytes.byteLength) {
+      return null;
+    }
+    return {
+      ...rest,
+      header: bytes.slice(body, body + header),
+      metadata:
+        metadata === null
+          ? null
+          : { offset: metadata, data: bytes.slice(body + header) },
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * POST: fill the cache now. With a `key`, for that archive and not the live
  * one: the refresh loads a new archive before it switches the map to it.

@@ -32,6 +32,11 @@ import {
 } from "node:fs";
 import { dirname, extname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  brotliCompressSync,
+  brotliDecompressSync,
+  constants as zlib,
+} from "node:zlib";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const site = join(root, "site");
@@ -142,13 +147,41 @@ files.set(
   read("node_modules", "maplibre-gl", "LICENSE.txt"),
 );
 
+// ---- Compressed copies ----------------------------------------------------
+//
+// The large text files again as `<name>.br`, at the best quality Brotli has.
+// Cloudflare compresses on the fly at a much lower one; src/web.ts sends these
+// instead to clients that take Brotli. The bytes depend on the Brotli release
+// inside the runtime, so --check compares what they decompress to.
+
+const COMPRESSED = /^assets\/(?:vendor\/.+\.(?:mjs|css)|site\/.+\.css)$/;
+for (const [path, bytes] of [...files]) {
+  if (!COMPRESSED.test(path)) continue;
+  files.set(
+    `${path}.br`,
+    check
+      ? bytes
+      : brotliCompressSync(bytes, {
+          params: {
+            [zlib.BROTLI_PARAM_QUALITY]: zlib.BROTLI_MAX_QUALITY,
+            [zlib.BROTLI_PARAM_MODE]: zlib.BROTLI_MODE_TEXT,
+            [zlib.BROTLI_PARAM_SIZE_HINT]: bytes.length,
+          },
+        }),
+  );
+}
+const contents = (path, target) =>
+  path.endsWith(".br")
+    ? brotliDecompressSync(readFileSync(target))
+    : readFileSync(target);
+
 if (check) {
   const problems = [];
   const present = new Set(listFiles(out));
   for (const [path, bytes] of files) {
     const target = join(out, path);
     if (!present.has(path)) problems.push(`missing: public/${path}`);
-    else if (!readFileSync(target).equals(Buffer.from(bytes))) {
+    else if (!contents(path, target).equals(Buffer.from(bytes))) {
       problems.push(`stale: public/${path}`);
     }
   }

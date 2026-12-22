@@ -1,4 +1,4 @@
-import { EtagMismatch } from "pmtiles";
+import { EtagMismatch, bytesToHeader } from "pmtiles";
 import {
   ArchiveMissingError,
   DEFAULT_TILES_KEY,
@@ -8,7 +8,7 @@ import {
   readRange,
 } from "../archive";
 import { guardedR2 } from "../breaker";
-import { currentArchiveNow, pointerKey } from "../current";
+import { currentArchiveNow, parsePointer, pointerKey } from "../current";
 import { logEvent, manifestKey } from "../regions/config";
 import type { Env } from "../types";
 import { preloadTiles } from "./preload";
@@ -19,6 +19,7 @@ import {
   PRELOAD_PATH,
   STORAGE_ORIGIN,
   objectPath,
+  packStart,
   rangePath,
   tilePath,
 } from "./protocol";
@@ -56,9 +57,12 @@ const KEEP_ABSENT = "public, max-age=30";
 const NO_STORE = "no-store";
 
 const MAX_RANGE_BYTES = 16 * 1024 * 1024;
+/** A manifest or metadata block larger than this is asked for on its own. */
+const MAX_START_PART_BYTES = 128 * 1024;
 const PRELOAD_AT_ONCE = 6;
 
 const ARCHIVE_KEY = /^tiles\/[A-Za-z0-9._/-]+\.pmtiles$/;
+const JSON_KEY = /^tiles\/[A-Za-z0-9._-]+\.json$/;
 const OBJECT_KEY =
   /^(?:tiles\/[A-Za-z0-9._-]+\.json|fonts\/[^/]+\/\d+-\d+\.pbf|sprites\/[A-Za-z0-9._@-]+\.(?:json|png))$/;
 
@@ -151,12 +155,67 @@ async function object(env: Env, url: URL): Promise<Response> {
   );
 }
 
+/** protocol.ts, `Start`: the reads a data centre makes before its first tile. */
+async function start(env: Env, url: URL): Promise<Response> {
+  const fallback = url.searchParams.get("key") ?? "";
+  const pointerAt = url.searchParams.get("pointer") ?? "";
+  const manifestAt = url.searchParams.get("manifest") ?? "";
+  if (
+    !ARCHIVE_KEY.test(fallback) ||
+    !JSON_KEY.test(pointerAt) ||
+    !JSON_KEY.test(manifestAt)
+  ) {
+    return fail(400, "bad_request");
+  }
+  const text = (key: string) =>
+    guardedR2(env, async () => {
+      const o = await env.MAPS_BUCKET.get(key);
+      return o ? await new Response(await o.arrayBuffer()).text() : null;
+    });
+  const [pointer, manifest] = await Promise.all([
+    text(pointerAt),
+    text(manifestAt),
+  ]);
+  const live = pointer === null ? null : parsePointer(pointer);
+  // Not ours to interpret: the caller has its own rules for a bad pointer.
+  if (pointer !== null && !live) return fail(409, "invalid_pointer");
+
+  const key = live?.key ?? fallback;
+  const { data: header, etag } = await readRange(env, key, 0, HEADER_BYTES);
+  if (!etag) return fail(409, "no_etag");
+  const { jsonMetadataOffset: offset, jsonMetadataLength: length } =
+    bytesToHeader(header, etag);
+  let metadata: { offset: number; data: ArrayBuffer } | null = null;
+  if (length > 0 && length <= MAX_START_PART_BYTES) {
+    const data =
+      offset + length <= header.byteLength
+        ? header.slice(offset, offset + length)
+        : (await readRange(env, key, offset, length, etag)).data;
+    metadata = { offset, data };
+  }
+  return bytes(
+    packStart({
+      pointer,
+      ...(manifest === null || manifest.length <= MAX_START_PART_BYTES
+        ? { manifest }
+        : {}),
+      key,
+      etag,
+      header,
+      metadata,
+    }),
+    KEEP_JSON,
+    archiveTag(etag),
+  );
+}
+
 export async function handle(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   try {
     if (url.pathname.startsWith("/tile/")) return await tile(env, url);
     if (url.pathname === "/range") return await range(env, url);
     if (url.pathname === "/object") return await object(env, url);
+    if (url.pathname === "/start") return await start(env, url);
     return fail(404, "not_found");
   } catch (err) {
     if (err instanceof EtagMismatch) return fail(409, "replaced");
