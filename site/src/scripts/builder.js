@@ -74,6 +74,9 @@ function fitZoom(place) {
   if (!zoomChosen) zoom.value = String(place ? PLACE_ZOOM : START.zoom);
 }
 
+const marked = ({ lat, lng }) =>
+  `Marked at ${lat}, ${lng}. To move it, tap again or drag the marker.`;
+
 function onPlace(point, { exact, closer, done }) {
   const place = readPlace(wrapLng(point.lng), point.lat);
   if (!place) return;
@@ -85,9 +88,9 @@ function onPlace(point, { exact, closer, done }) {
   render({ withPreview: done });
   if (!done) return;
   placeNote.textContent = exact
-    ? `Your place is marked at latitude ${place.lat}, longitude ${place.lng}. The code is ready to copy.`
+    ? marked(place)
     : closer
-      ? "Marked, but from far out. The map has moved closer: now tap the exact spot."
+      ? "Marked, but from far out. Now tap the exact spot."
       : "Marked, but from far out. Zoom in, then tap the exact spot.";
 }
 
@@ -97,7 +100,7 @@ function onTyped() {
   picker?.show(place);
   fitZoom(place);
   if (place) {
-    placeNote.textContent = `Your place is marked at latitude ${place.lat}, longitude ${place.lng}. The code is ready to copy.`;
+    placeNote.textContent = marked(place);
   } else {
     placeNote.textContent =
       lat.value || lng.value
@@ -187,8 +190,8 @@ try {
     onFail,
     onLocate(found) {
       placeNote.textContent = found
-        ? "The blue dot is about where you are. Tap the exact spot of your place."
-        : "Your browser did not share where you are. Choose a town, or move the map to your place.";
+        ? "The blue dot is about where you are. Now tap the exact spot."
+        : "Your browser did not share where you are. Choose a town instead.";
     },
   });
   form

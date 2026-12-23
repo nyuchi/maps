@@ -369,7 +369,7 @@ html:not([data-js]) .maps-copy {
 /* The Embed builder's map for marking a place. Shorter than the screen, so there
    is always page to scroll beside it. */
 .maps-pick-frame {
-  height: 50dvh;
+  height: 44dvh;
   min-height: 18rem;
   max-height: 36rem;
 }
