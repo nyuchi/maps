@@ -1,85 +1,123 @@
 ---
 import Alert from "@bundu/ui/app/Alert.astro";
 import Badge from "@bundu/ui/app/Badge.astro";
+import Button from "@bundu/ui/app/Button.astro";
 import Card from "@bundu/ui/app/Card.astro";
 import FormField from "@bundu/ui/app/FormField.astro";
 import PageHeader from "@bundu/ui/app/PageHeader.astro";
 import Copy from "../components/Copy.astro";
 import Shell from "../layouts/Shell.astro";
 import elementUrl from "../scripts/nyuchi-map.js?url";
+import { START } from "../scripts/snippet.js";
 import { CONSOLE_KEYS_URL, SITE_ORIGIN } from "../config";
+
+// Quick ways to get near a place; there is no place search. Town centres, as in
+// src/storage/places.ts, which keeps these areas ready in the cache.
+const TOWNS = [
+  ["Bulawayo", 28.58, -20.15],
+  ["Chinhoyi", 30.2, -17.36],
+  ["Gweru", 29.81, -19.45],
+  ["Harare", 31.05, -17.83],
+  ["Hwange", 26.5, -18.36],
+  ["Kariba", 28.79, -16.53],
+  ["Masvingo", 30.83, -20.07],
+  ["Mutare", 32.67, -18.97],
+  ["Nyanga", 32.74, -18.21],
+  ["Victoria Falls", 25.84, -17.93],
+].map(([label, lng, lat]) => ({ label: String(label), value: `${lng},${lat}` }));
 ---
 <Shell
   title="Embed builder"
   current="/embed-builder/"
-  description="Put a Nyuchi map on a web page: choose how it looks, check it, copy the code."
+  description="Put a map of your place on your website: tap the map where you are and copy the code."
+  map
 >
   <PageHeader
     title="Embed builder"
-    description="Choose how the map looks, check it in the preview, and copy the iframe or script snippet."
+    description="Put a map of your place on your website. Tap the map where you are, then copy the code."
     docsHref="/docs/"
   />
+
+  <form id="embed-form" class="grid min-w-0 gap-5" data-site={SITE_ORIGIN} data-element={elementUrl} autocomplete="off">
+    <Card padding="md" class="maps-pick grid min-w-0 gap-[14px]">
+      <h2 class="text-body font-semibold">1. Mark your place</h2>
+      <p class="max-w-prose text-body-sm text-muted-foreground">Tap the map where your place is. To correct it, tap again or drag the marker.<span class="hidden pointer-coarse:inline"> Move the map with two fingers.</span></p>
+      <div class="flex flex-wrap items-end gap-[14px]">
+        <div class="min-w-48"><FormField name="near" label="Go to a town first" as="select" emptyOption="Choose a town" options={TOWNS} /></div>
+        <Button name="mark-middle" variant="outline">Mark the middle of the map</Button>
+      </div>
+      <div class="maps-frame maps-pick-frame">
+        <div id="picker" class="map-canvas" role="region" aria-label="Mark your place" aria-describedby="picker-keys"></div>
+        <noscript><p class="maps-status">Marking a place needs JavaScript.</p></noscript>
+      </div>
+      <p id="picker-keys" class="sr-only">With a keyboard: move the map with the arrow keys, zoom with plus and minus, and press Enter to mark the middle of the map.</p>
+      <p class="flex flex-wrap items-center gap-x-[14px] gap-y-[9px] text-body-sm"><span id="place-note" role="status">No place is marked yet, so the code shows all of Zimbabwe.</span> <a id="to-code" href="#copy-code" class="inline-flex min-h-[var(--hit)] items-center font-medium underline underline-offset-4" hidden>Go to the code</a></p>
+      <div class="grid max-w-md grid-cols-2 gap-[9px]">
+        <FormField name="lat" label="Latitude" type="number" step="0.00001" min="-85" max="85" />
+        <FormField name="lng" label="Longitude" type="number" step="0.00001" min="-180" max="180" />
+      </div>
+      <p class="text-body-sm text-muted-foreground">These fill in when you mark the map. If you know the numbers, type them instead.</p>
+    </Card>
+
+    <div class="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+      <div class="grid min-w-0 content-start gap-5">
+        <Card padding="md" class="grid gap-[14px]">
+          <h2 id="copy-code" tabindex="-1" class="scroll-mt-16 text-body font-semibold">2. Copy the code</h2>
+          <p class="text-body-sm text-muted-foreground">Paste it into your website where the map should show.</p>
+          <details class="maps-snip" name="embed" open>
+            <summary class="inline-flex h-8 items-center rounded-full bg-muted px-4 text-body-sm font-medium pointer-coarse:h-11">Iframe</summary>
+            <div class="mt-3">
+              <div class="maps-code" data-lang="html">
+                <Copy from="iframe-code" about="iframe snippet" />
+                <pre tabindex="0" aria-label="Iframe snippet"><code id="iframe-code">Building the snippet…</code></pre>
+              </div>
+            </div>
+          </details>
+          <details class="maps-snip" name="embed">
+            <summary class="inline-flex h-8 items-center rounded-full bg-muted px-4 text-body-sm font-medium pointer-coarse:h-11">Script</summary>
+            <div class="mt-3">
+              <div class="maps-code" data-lang="html">
+                <Copy from="script-code" about="script snippet" />
+                <pre tabindex="0" aria-label="Script snippet"><code id="script-code">Building the snippet…</code></pre>
+              </div>
+            </div>
+          </details>
+          <p class="text-body-sm text-muted-foreground">The script defines a <code class="font-mono">&lt;nyuchi-map&gt;</code> element that builds the same iframe, so the same rule applies. Its address carries a content hash and the snippet pins the exact file with a subresource-integrity hash, computed here from the file served now.</p>
+        </Card>
+
+        <div class="grid gap-[14px]">
+          <h2 class="text-body font-semibold">How it will look</h2>
+          <iframe id="preview" class="maps-embed-frame" title="Preview of the embedded map" loading="lazy" src={`/embed/?style=light&center=${START.lng},${START.lat}&zoom=${START.zoom}`}></iframe>
+          <p class="flex flex-wrap items-center gap-[14px] text-body-sm text-muted-foreground">
+            <Badge variant="secondary">Credits always on</Badge>
+            The credit is part of the map. It comes from the TileJSON and there is no setting to hide it.
+          </p>
+        </div>
+      </div>
+
+      <Card padding="md" class="grid content-start gap-[14px]">
+        <h2 class="text-body font-semibold">Change how it looks</h2>
+        <FormField name="style" label="Style" as="radio-group" value="light" options={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
+        <FormField name="label" label="Description of the map" value="Map showing where to find us" maxlength={100} hint="Read out by screen readers and used as the frame's title." />
+        <FormField name="zoom" label="Zoom" type="number" min="0" max="22" step="0.5" value={String(START.zoom)} hint="0 is the whole world, 14 is a street." />
+        <FormField name="height" label="Height in pixels" type="number" min="120" max="2000" step="10" value="400" />
+        <FormField name="marker" label="Marker on your place" as="switch" checked={true} />
+        <FormField name="controls" label="Zoom controls" as="switch" checked={true} />
+        <FormField name="markers" label="More markers" as="textarea" rows={3} value="" hint="One per line: longitude,latitude. At most 50 in all." />
+        <p id="markers-note" class="text-body-sm text-muted-foreground" role="status"></p>
+      </Card>
+    </div>
+  </form>
+
+  <Card padding="md" class="grid gap-[14px]">
+    <h2 class="text-body font-semibold">Who may frame the embed page today</h2>
+    <ul id="ancestors" role="list" class="flex flex-wrap gap-[14px]"><li>Reading the service's policy…</li></ul>
+    <p class="text-body-sm text-muted-foreground">This is what the service sends in its <code class="font-mono">frame-ancestors</code> policy right now, read from the embed page itself. Any website may show the embed; it is covered by the same rate limit as the API.</p>
+  </Card>
 
   <Alert variant="info" title="Keys arrive with the API">
     <p>There is no key in these snippets because there are no Maps keys yet. Any website may show the embed page: copy a snippet and paste it into your page. Keys arrive with the Maps API and are managed in the <a class="underline underline-offset-4" href={CONSOLE_KEYS_URL}>Nyuchi Console</a>. You can also draw the same map yourself with MapLibre and the open style on the Endpoints page.</p>
   </Alert>
-
-  <div class="grid gap-5 xl:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-    <Card padding="md" class="content-start">
-      <form id="embed-form" class="grid gap-[14px]" data-site={SITE_ORIGIN} data-element={elementUrl} autocomplete="off">
-        <FormField name="style" label="Style" as="radio-group" value="light" options={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
-        <div class="grid grid-cols-2 gap-[9px]">
-          <FormField name="lat" label="Latitude" type="number" step="0.0001" min="-85" max="85" value="-17.83" />
-          <FormField name="lng" label="Longitude" type="number" step="0.0001" min="-180" max="180" value="31.05" />
-        </div>
-        <FormField name="zoom" label="Zoom" type="number" min="0" max="22" step="0.5" value="11" hint="0 is the whole world, 14 is a street." />
-        <FormField name="markers" label="Markers" as="textarea" rows={3} value="" hint="One per line: longitude,latitude. At most 50." />
-        <p id="markers-note" class="text-body-sm text-muted-foreground" role="status"></p>
-        <FormField name="label" label="Description of the map" value="Map of Harare" maxlength={100} hint="Read out by screen readers and used as the frame's title." />
-        <FormField name="height" label="Height in pixels" type="number" min="120" max="2000" step="10" value="400" />
-        <FormField name="controls" label="Zoom controls" as="switch" checked={true} />
-      </form>
-    </Card>
-
-    <div class="grid min-w-0 content-start gap-5">
-      <div class="grid gap-[14px]">
-        <iframe id="preview" class="maps-embed-frame" title="Preview of the embedded map" loading="eager" src="/embed/?style=light&center=31.05,-17.83&zoom=11"></iframe>
-        <p class="flex flex-wrap items-center gap-[14px] text-body-sm text-muted-foreground">
-          <Badge variant="secondary">Credits always on</Badge>
-          The credit is part of the map. It comes from the TileJSON and there is no setting to hide it.
-        </p>
-      </div>
-
-      <Card padding="md" class="grid gap-[14px]">
-        <h2 class="text-body font-semibold">Who may frame the embed page today</h2>
-        <ul id="ancestors" role="list" class="flex flex-wrap gap-[14px]"><li>Reading the service's policy…</li></ul>
-        <p class="text-body-sm text-muted-foreground">This is what the service sends in its <code class="font-mono">frame-ancestors</code> policy right now, read from the embed page itself. Any website may show the embed; it is covered by the same rate limit as the API.</p>
-      </Card>
-
-      <Card padding="md" class="grid gap-[14px]">
-        <h2 class="text-body font-semibold">Copy the code</h2>
-        <details class="maps-snip" name="embed" open>
-          <summary class="inline-flex h-8 items-center rounded-full bg-muted px-4 text-body-sm font-medium pointer-coarse:h-11">Iframe</summary>
-          <div class="mt-3">
-            <div class="maps-code" data-lang="html">
-              <Copy from="iframe-code" about="iframe snippet" />
-              <pre tabindex="0" aria-label="Iframe snippet"><code id="iframe-code">Building the snippet…</code></pre>
-            </div>
-          </div>
-        </details>
-        <details class="maps-snip" name="embed">
-          <summary class="inline-flex h-8 items-center rounded-full bg-muted px-4 text-body-sm font-medium pointer-coarse:h-11">Script</summary>
-          <div class="mt-3">
-            <div class="maps-code" data-lang="html">
-              <Copy from="script-code" about="script snippet" />
-              <pre tabindex="0" aria-label="Script snippet"><code id="script-code">Building the snippet…</code></pre>
-            </div>
-          </div>
-        </details>
-        <p class="text-body-sm text-muted-foreground">The script defines a <code class="font-mono">&lt;nyuchi-map&gt;</code> element that builds the same iframe, so the same rule applies. Its address carries a content hash and the snippet pins the exact file with a subresource-integrity hash, computed here from the file served now.</p>
-      </Card>
-    </div>
-  </div>
 </Shell>
 
 <script>

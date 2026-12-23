@@ -1,117 +1,130 @@
-// Embed builder: turns the form into an embed URL, previews it in an iframe on
-// THIS origin, and writes the iframe and script snippets. There is no key
+// Embed builder: somebody marks their place on the map (place-picker.js) or types
+// it, and this turns the form into an embed URL, previews it in an iframe on THIS
+// origin, and writes the iframe and script snippets (snippet.js). There is no key
 // handling: keys arrive with the Maps API. Who may frame the embed page is the
 // frame-ancestors policy the service itself sends (today: any website), which
 // this page reads and shows.
+import { createPicker } from "./place-picker.js";
+import {
+  MAX_MARKERS,
+  PLACE_ZOOM,
+  embedQuery,
+  iframeSnippet,
+  num,
+  readMarkers,
+  readPlace,
+  scriptSnippet,
+  wrapLng,
+} from "./snippet.js";
+
 const form = document.getElementById("embed-form");
 const preview = document.getElementById("preview");
 const iframeOut = document.getElementById("iframe-code");
 const scriptOut = document.getElementById("script-code");
+const placeNote = document.getElementById("place-note");
+const toCode = document.getElementById("to-code");
 const markersNote = document.getElementById("markers-note");
 const ancestors = document.getElementById("ancestors");
+const { lat, lng, zoom, near } = form.elements;
 const SITE = form.dataset.site;
 const ELEMENT = form.dataset.element;
-const MAX_MARKERS = 50;
 
 let integrity = null;
-
-const num = (value, min, max) => {
-  const n = Number(value);
-  return value !== "" && Number.isFinite(n) && n >= min && n <= max ? n : null;
-};
-const esc = (text) =>
-  text
-    .replaceAll("&", "&amp;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("<", "&lt;");
-const plain = (params) =>
-  params.toString().replaceAll("%2C", ",").replaceAll("%7C", "|");
+let picker = null;
+// The zoom box follows the place until somebody sets it themselves.
+let zoomChosen = false;
 
 function values() {
   const data = new FormData(form);
-  const lng = num(data.get("lng"), -180, 180);
-  const lat = num(data.get("lat"), -85, 85);
-  const zoom = num(data.get("zoom"), 0, 22);
-  const height = num(data.get("height"), 120, 2000);
-  const markers = [];
-  let skipped = 0;
-  for (const line of String(data.get("markers") ?? "").split("\n")) {
-    const text = line.trim();
-    if (!text) continue;
-    const [a, b, ...rest] = text.split(",");
-    const mlng = num((a ?? "").trim(), -180, 180);
-    const mlat = num((b ?? "").trim(), -85, 85);
-    if (
-      rest.length ||
-      mlng === null ||
-      mlat === null ||
-      markers.length >= MAX_MARKERS
-    )
-      skipped++;
-    else markers.push(`${mlng},${mlat}`);
-  }
+  const place = readPlace(data.get("lng"), data.get("lat"));
+  const marker = data.get("marker") === "on";
+  const room = MAX_MARKERS - (place && marker ? 1 : 0);
   return {
     style: data.get("style") === "dark" ? "dark" : "light",
-    lng,
-    lat,
-    zoom,
-    height: height ?? 400,
+    place,
+    marker,
+    zoom: num(data.get("zoom"), 0, 22),
+    height: num(data.get("height"), 120, 2000) ?? 400,
     controls: data.get("controls") === "on",
     label: String(data.get("label") ?? "")
       .trim()
       .slice(0, 100),
-    markers,
-    skipped,
+    ...readMarkers(data.get("markers"), room),
   };
 }
 
-function embedParams(v) {
-  const q = new URLSearchParams();
-  q.set("style", v.style);
-  if (v.lng !== null && v.lat !== null) q.set("center", `${v.lng},${v.lat}`);
-  if (v.zoom !== null) q.set("zoom", String(v.zoom));
-  if (v.markers.length) q.set("markers", v.markers.join("|"));
-  if (!v.controls) q.set("controls", "0");
-  if (v.label) q.set("label", v.label);
-  return q;
-}
-
-function render() {
+function render({ withPreview = true } = {}) {
   const v = values();
-  const q = embedParams(v);
+  iframeOut.textContent = iframeSnippet(v, SITE);
+  scriptOut.textContent = scriptSnippet(v, `${SITE}${ELEMENT}`, integrity);
+  toCode.hidden = !v.place;
+  markersNote.textContent = v.skipped
+    ? `${v.skipped} marker line${v.skipped === 1 ? " was" : "s were"} ignored: write longitude,latitude, at most ${MAX_MARKERS} markers in all.`
+    : "";
+  if (!withPreview) return;
   // The preview uses this page's own origin, so it works wherever the page is.
-  const src = `/embed/?${plain(q)}`;
+  const src = `/embed/?${embedQuery(v)}`;
   if (preview.getAttribute("src") !== src) preview.setAttribute("src", src);
   preview.style.height = `${v.height}px`;
   preview.title = v.label || "Preview of the embedded map";
+}
 
-  const title = esc(v.label || "Map");
-  iframeOut.textContent = `<iframe\n  src="${esc(`${SITE}/embed/?${plain(q)}`)}"\n  width="100%" height="${v.height}"\n  loading="lazy"\n  title="${title}"></iframe>`;
+function zoomToPlace() {
+  if (!zoomChosen) zoom.value = String(PLACE_ZOOM);
+}
 
-  const attrs = [`style-name="${v.style}"`];
-  if (v.lng !== null && v.lat !== null)
-    attrs.push(`center="${v.lng},${v.lat}"`);
-  if (v.zoom !== null) attrs.push(`zoom="${v.zoom}"`);
-  if (v.markers.length) attrs.push(`markers="${v.markers.join("|")}"`);
-  if (!v.controls) attrs.push(`controls="0"`);
-  if (v.label) attrs.push(`label="${esc(v.label)}"`);
-  attrs.push(`height="${v.height}"`);
-  const sri = integrity
-    ? ` integrity="${integrity}" crossorigin="anonymous"`
-    : "";
-  scriptOut.textContent = `<script type="module" src="${SITE}${ELEMENT}"${sri}></script>\n<nyuchi-map ${attrs.join(" ")}></nyuchi-map>`;
+function onPlace(point, { exact, done }) {
+  const place = readPlace(wrapLng(point.lng), point.lat);
+  if (!place) return;
+  lng.value = String(place.lng);
+  lat.value = String(place.lat);
+  zoomToPlace();
+  // While the marker is dragged the code follows it; the preview, which is a
+  // whole page, loads once it is dropped.
+  render({ withPreview: done });
+  if (!done) return;
+  placeNote.textContent = exact
+    ? `Your place is marked at latitude ${place.lat}, longitude ${place.lng}. The code is ready to copy.`
+    : "Marked, but from far out. The map has moved closer: now tap the exact spot.";
+}
 
-  markersNote.textContent = v.skipped
-    ? `${v.skipped} marker line${v.skipped === 1 ? " was" : "s were"} ignored: write longitude,latitude, at most ${MAX_MARKERS} lines.`
-    : "";
+/** Somebody typed in the latitude or longitude box. */
+function onTyped() {
+  const { place } = values();
+  picker?.show(place);
+  if (place) {
+    zoomToPlace();
+    placeNote.textContent = `Your place is marked at latitude ${place.lat}, longitude ${place.lng}. The code is ready to copy.`;
+  } else {
+    placeNote.textContent =
+      lat.value || lng.value
+        ? "Type both numbers: latitude from -85 to 85, longitude from -180 to 180."
+        : "No place is marked yet, so the code shows all of Zimbabwe.";
+  }
 }
 
 let timer = 0;
-form.addEventListener("input", () => {
+form.addEventListener("input", (event) => {
+  if (event.target === zoom) zoomChosen = true;
   clearTimeout(timer);
-  timer = setTimeout(render, 200);
+  timer = setTimeout(() => {
+    if (event.target === lat || event.target === lng) onTyped();
+    render();
+  }, 200);
 });
-form.addEventListener("change", render);
+form.addEventListener("change", (event) => {
+  if (event.target === near) {
+    const [x, y] = near.value.split(",").map(Number);
+    if (near.value) picker?.goTo({ lng: x, lat: y }, 13);
+    return;
+  }
+  if (event.target === lat || event.target === lng) {
+    onTyped();
+    const { place } = values();
+    if (place) picker?.goTo(place, Math.max(picker.getZoom(), PLACE_ZOOM));
+  }
+  render();
+});
 form.addEventListener("submit", (event) => event.preventDefault());
 
 // The subresource-integrity hash of the exact script file the snippet names.
@@ -158,6 +171,29 @@ async function readAncestors() {
   } catch {
     ancestors.textContent = "Not available: the embed page did not answer.";
   }
+}
+
+function onFail() {
+  placeNote.textContent =
+    "The map could not load here. You can still type the latitude and longitude of your place below.";
+}
+
+try {
+  picker = createPicker(document.getElementById("picker"), {
+    onPlace,
+    onFail,
+    onLocate(found) {
+      placeNote.textContent = found
+        ? "The blue dot is about where you are. Tap the exact spot of your place."
+        : "Your browser did not share where you are. Choose a town, or move the map to your place.";
+    },
+  });
+  form
+    .querySelector('[name="mark-middle"]')
+    .addEventListener("click", picker.markMiddle);
+} catch {
+  // No WebGL: the boxes and the snippets work without the map.
+  onFail();
 }
 
 render();
