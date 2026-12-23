@@ -60,8 +60,9 @@ What a caller should know:
   "Resilience".
 - **Credits:** show the credit from the TileJSON on every map; it is an ODbL
   condition. MapLibre shows it for you when it reads the style.
-- **Embed:** any website may frame `/embed/`; the Embed builder writes the
-  snippet.
+- **Embed:** any website may frame `/embed/`. In the Embed builder you mark your
+  place by tapping the map (or type its latitude and longitude), and it writes
+  the snippet.
 - **What still needs your site added:** building new areas on demand (a site not
   on the list gets an empty tile outside the stored coverage), governed by
   `ALLOWED_ORIGINS`. To ask, open an issue in this repository.

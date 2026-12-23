@@ -42,15 +42,13 @@ const TOWNS = [
     <Card padding="md" class="maps-pick grid min-w-0 gap-[14px]">
       <h2 class="text-body font-semibold">1. Mark your place</h2>
       <p class="max-w-prose text-body-sm text-muted-foreground">Tap the map where your place is. To correct it, tap again or drag the marker.<span class="hidden pointer-coarse:inline"> Move the map with two fingers.</span></p>
-      <div class="flex flex-wrap items-end gap-[14px]">
-        <div class="min-w-48"><FormField name="near" label="Go to a town first" as="select" emptyOption="Choose a town" options={TOWNS} /></div>
-        <Button name="mark-middle" variant="outline">Mark the middle of the map</Button>
-      </div>
+      <div class="max-w-xs"><FormField name="near" label="Go to a town first" as="select" emptyOption="Choose a town" options={TOWNS} /></div>
       <div class="maps-frame maps-pick-frame">
         <div id="picker" class="map-canvas" role="region" aria-label="Mark your place" aria-describedby="picker-keys"></div>
         <noscript><p class="maps-status">Marking a place needs JavaScript.</p></noscript>
       </div>
       <p id="picker-keys" class="sr-only">With a keyboard: move the map with the arrow keys, zoom with plus and minus, and press Enter to mark the middle of the map.</p>
+      <div><Button name="mark-middle" variant="outline">Mark the middle of the map</Button></div>
       <p class="flex flex-wrap items-center gap-x-[14px] gap-y-[9px] text-body-sm"><span id="place-note" role="status">No place is marked yet, so the code shows all of Zimbabwe.</span> <a id="to-code" href="#copy-code" class="inline-flex min-h-[var(--hit)] items-center font-medium underline underline-offset-4" hidden>Go to the code</a></p>
       <div class="grid max-w-md grid-cols-2 gap-[9px]">
         <FormField name="lat" label="Latitude" type="number" step="0.00001" min="-85" max="85" />

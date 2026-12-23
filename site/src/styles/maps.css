@@ -369,9 +369,9 @@ html:not([data-js]) .maps-copy {
 /* The Embed builder's map for marking a place. Shorter than the screen, so there
    is always page to scroll beside it. */
 .maps-pick-frame {
-  height: 58dvh;
+  height: 50dvh;
   min-height: 18rem;
-  max-height: 38rem;
+  max-height: 36rem;
 }
 .maps-pick-frame .maplibregl-canvas-container {
   cursor: crosshair;

@@ -8,6 +8,7 @@ import { createPicker } from "./place-picker.js";
 import {
   MAX_MARKERS,
   PLACE_ZOOM,
+  START,
   embedQuery,
   iframeSnippet,
   num,
@@ -69,31 +70,33 @@ function render({ withPreview = true } = {}) {
   preview.title = v.label || "Preview of the embedded map";
 }
 
-function zoomToPlace() {
-  if (!zoomChosen) zoom.value = String(PLACE_ZOOM);
+function fitZoom(place) {
+  if (!zoomChosen) zoom.value = String(place ? PLACE_ZOOM : START.zoom);
 }
 
-function onPlace(point, { exact, done }) {
+function onPlace(point, { exact, closer, done }) {
   const place = readPlace(wrapLng(point.lng), point.lat);
   if (!place) return;
   lng.value = String(place.lng);
   lat.value = String(place.lat);
-  zoomToPlace();
+  fitZoom(place);
   // While the marker is dragged the code follows it; the preview, which is a
   // whole page, loads once it is dropped.
   render({ withPreview: done });
   if (!done) return;
   placeNote.textContent = exact
     ? `Your place is marked at latitude ${place.lat}, longitude ${place.lng}. The code is ready to copy.`
-    : "Marked, but from far out. The map has moved closer: now tap the exact spot.";
+    : closer
+      ? "Marked, but from far out. The map has moved closer: now tap the exact spot."
+      : "Marked, but from far out. Zoom in, then tap the exact spot.";
 }
 
 /** Somebody typed in the latitude or longitude box. */
 function onTyped() {
   const { place } = values();
   picker?.show(place);
+  fitZoom(place);
   if (place) {
-    zoomToPlace();
     placeNote.textContent = `Your place is marked at latitude ${place.lat}, longitude ${place.lng}. The code is ready to copy.`;
   } else {
     placeNote.textContent =

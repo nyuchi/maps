@@ -13,8 +13,13 @@ import {
   Marker,
   NavigationControl,
 } from "maplibre-gl";
-import { EXACT_ZOOM, START } from "./snippet.js";
+import { EXACT_ZOOM } from "./snippet.js";
 
+/** Where the map opens, whatever the shape of the screen. */
+const ZIMBABWE = [
+  [25.2, -22.5],
+  [33.1, -15.6],
+];
 /** The gold the embed page draws its markers in (embed.js). */
 const MARKER_COLOUR = "#b8860b";
 /** How long a tap waits to see whether it is the first half of a double tap. */
@@ -29,18 +34,19 @@ const styleUrl = () => `/v1/styles/${currentTheme()}.json`;
 /**
  * @param {HTMLElement} container
  * @param {{
- *   onPlace: (place: {lng: number, lat: number}, how: {exact: boolean, done: boolean}) => void,
+ *   onPlace: (place: {lng: number, lat: number}, how: {exact: boolean, closer: boolean, done: boolean}) => void,
  *   onLocate: (found: boolean) => void,
  *   onFail: () => void,
- * }} on `exact`: the map was close enough for a tap to be on the spot. `done`:
- *   false while the marker is still being dragged.
+ * }} on `exact`: the map was close enough for a tap to be on the spot. `closer`:
+ *   it was not, and the map is moving in. `done`: false while the marker is
+ *   still being dragged.
  */
 export function createPicker(container, { onPlace, onLocate, onFail }) {
   const map = new MapLibreMap({
     container,
     style: styleUrl(),
-    center: [START.lng, START.lat],
-    zoom: START.zoom,
+    bounds: ZIMBABWE,
+    fitBoundsOptions: { padding: 14 },
     maxPitch: 0,
     dragRotate: false,
     cooperativeGestures: true,
@@ -84,8 +90,12 @@ export function createPicker(container, { onPlace, onLocate, onFail }) {
   window.addEventListener("themechange", () => map.setStyle(styleUrl()));
 
   let marker = null;
-  const report = (done) =>
-    onPlace(marker.getLngLat(), { exact: map.getZoom() >= EXACT_ZOOM, done });
+  const report = (done, closer = false) =>
+    onPlace(marker.getLngLat(), {
+      exact: map.getZoom() >= EXACT_ZOOM,
+      closer,
+      done,
+    });
 
   function show(place) {
     if (!place) {
@@ -105,9 +115,10 @@ export function createPicker(container, { onPlace, onLocate, onFail }) {
   /** Mark a point. From far out, also come closer so the next tap can be exact. */
   function mark(point) {
     show(point);
-    report(true);
     const zoom = map.getZoom();
-    if (zoom < EXACT_ZOOM)
+    const closer = zoom < EXACT_ZOOM;
+    report(true, closer);
+    if (closer)
       map.easeTo({ center: point, zoom: Math.min(zoom + 3, EXACT_ZOOM + 1) });
   }
 
@@ -119,7 +130,9 @@ export function createPicker(container, { onPlace, onLocate, onFail }) {
   };
   map.on("zoomstart", cancel);
   map.on("click", (event) => {
-    if (marker?.getElement().contains(event.originalEvent.target)) return;
+    // A tap on the marker says it is right: keep it where it is.
+    if (marker?.getElement().contains(event.originalEvent.target))
+      return report(true);
     if (waiting) return cancel();
     waiting = setTimeout(() => {
       waiting = 0;
