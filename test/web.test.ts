@@ -107,6 +107,7 @@ describe("the dashboard pages (stubbed assets)", () => {
       "/embed-builder",
       "/docs",
       "/status",
+      "/privacy",
       "/embed",
     ]) {
       expect((await call(path, envWithAssets())).status, path).toBe(308);
@@ -534,6 +535,16 @@ describe("what the pages say", () => {
     expect(text).not.toMatch(/raster/i);
     // No secret pair in a URL, and no key in a snippet but the placeholder.
     expect(text).not.toMatch(/nys_|client_secret=/i);
+  });
+
+  it("says what is recorded, and is linked from every page", async () => {
+    const { text } = await get("/privacy/");
+    expect(text).toContain("kept for 7 days");
+    expect(text).toContain("10,000 requests a minute");
+    expect(text).toContain("support@nyuchi.com");
+    for (const path of PAGES) {
+      expect((await get(path)).text, path).toContain('href="/privacy/"');
+    }
   });
 
   it("sends keys and usage to the Console and builds neither here", async () => {
