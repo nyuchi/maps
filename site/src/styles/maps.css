@@ -365,3 +365,51 @@ html:not([data-js]) .maps-copy {
 [data-live][data-state="loading"] {
   color: var(--muted-foreground);
 }
+
+/* The Embed builder's map for marking a place. Shorter than the screen, so there
+   is always page to scroll beside it. */
+.maps-pick-frame {
+  height: 44dvh;
+  min-height: 18rem;
+  max-height: 36rem;
+}
+.maps-pick-frame .maplibregl-canvas-container {
+  cursor: crosshair;
+}
+/* The marker is dragged with one finger, so a drag that starts on it is never
+   the page's scroll; and it is a control, so it has the full hit region. */
+.maps-frame .maplibregl-marker-draggable {
+  touch-action: none;
+  cursor: grab;
+}
+.maps-frame .maplibregl-marker-draggable::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, var(--hit));
+  height: max(100%, var(--hit));
+  transform: translate(-50%, -50%);
+}
+/* Where Enter or "Mark the middle of the map" will put the marker, shown while
+   the keyboard is on either. */
+.maps-pick:has(
+    .maplibregl-canvas:focus-visible,
+    [name="mark-middle"]:focus-visible
+  )
+  .maps-pick-frame::after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  left: 50%;
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--text);
+  border-radius: 9999px;
+  box-shadow:
+    0 0 0 2px var(--surface),
+    inset 0 0 0 2px var(--surface);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
