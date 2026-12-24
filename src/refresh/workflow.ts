@@ -11,6 +11,7 @@ import { logEvent } from "../regions/config";
 import { ledgerStub } from "../regions/demand";
 import type { CompleteResult } from "../regions/ledger";
 import { cellBbox, parseCell } from "../regions/grid";
+import { RearmRefused, cellToRearm, rearmCell } from "../regions/rearm";
 import { STORAGE_ORIGIN, preloadPath } from "../storage/protocol";
 import type { Env } from "../types";
 import { bboxOf, bboxRing, cover, ringsOf, type Ring } from "./cover";
@@ -52,12 +53,13 @@ import { ExtractRefused, runExtract, type StepRunner } from "./run";
  *   through the demand ledger, which writes tiles/regions.json.
  *
  * Also "dry-run" (cut one small area to a temporary object, compare every
- * sample with the build, delete it, switch nothing) and "rollback" (point
- * back at the previous archive). Start either from the dashboard or with
+ * sample with the build, delete it, switch nothing), "rollback" (point back
+ * at the previous archive) and "rearm" (retry a region that failed for good;
+ * without a cell, list them). Start any of them from the dashboard or with
  * `wrangler workflows trigger nyuchi-maps-tiles '{"mode":"dry-run"}'`.
  */
 
-export type Mode = "refresh" | "regions" | "dry-run" | "rollback";
+export type Mode = "refresh" | "regions" | "dry-run" | "rollback" | "rearm";
 
 export interface Params {
   mode?: Mode;
@@ -65,6 +67,8 @@ export interface Params {
   build?: string;
   /** Refresh even when the live archive already has the newest build. */
   force?: boolean;
+  /** rearm: the dead cell to retry ("6/50/31"). Without it, dead cells are listed. */
+  cell?: string;
 }
 
 export const REFRESH_CRON = "40 3 * * MON";
@@ -127,7 +131,9 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
             ? await this.regions(doStep, run)
             : mode === "dry-run"
               ? await this.dryRun(doStep, run)
-              : await this.rollback(doStep);
+              : mode === "rearm"
+                ? await this.rearm(doStep, run, params.cell)
+                : await this.rollback(doStep);
       logEvent("maps.refresh", { mode, run, result: "ok", ...result });
       return result;
     } catch (err) {
@@ -498,6 +504,42 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
       }
     }
     return { build: build.build, built };
+  }
+
+  /**
+   * Retry a region that failed for good. The regions job runs straight after,
+   * so the result says whether the retry worked: `state` is "done", or
+   * "pending"/"dead" with the reason in `last_error`.
+   */
+  private async rearm(
+    doStep: StepRunner,
+    run: string,
+    input: string | undefined,
+  ): Promise<Record<string, unknown>> {
+    if (this.env.ONDEMAND_REGIONS !== "on" || !this.env.DEMAND)
+      return { skipped: "regions are off" };
+    if (input === undefined) {
+      const dead = await doStep("list dead cells", async () =>
+        ledgerStub(this.env).deadCells(),
+      );
+      return { dead };
+    }
+    const cell = await doStep("rearm the cell", async () => {
+      try {
+        const id = cellToRearm(input);
+        await rearmCell(ledgerStub(this.env), id);
+        return id;
+      } catch (err) {
+        if (err instanceof RearmRefused)
+          throw new NonRetryableError(err.message);
+        throw err;
+      }
+    });
+    const built = await this.regions(doStep, run);
+    const status = await doStep("check the cell", async () =>
+      ledgerStub(this.env).cellStatus(cell),
+    );
+    return { ...built, ...status };
   }
 
   // ---- dry run and rollback -------------------------------------------------------------
