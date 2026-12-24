@@ -151,6 +151,9 @@
   // lower traces.head_sampling_rate (for example 0.05) when volume grows,
   // since stored traces count toward Observability usage.
   "observability": {
+    // Addresses can carry sign-in codes, so records keep none of their query.
+    "redact_query_string": true,
+    "issues": { "enabled": true },
     "enabled": true,
     "logs": {
       "enabled": true,
