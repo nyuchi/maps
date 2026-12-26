@@ -418,9 +418,30 @@ describe("the built pages (real assets in workerd)", () => {
     expect(seen.size).toBeGreaterThan(5);
     for (const url of seen) {
       expect(url, url).toMatch(
-        /\/[A-Za-z0-9._-]+\.[A-Za-z0-9_-]{8}\.(?:js|css|png)$/,
+        /\/[A-Za-z0-9._-]+\.[A-Za-z0-9_-]{8}\.(?:js|css|png|svg)$/,
       );
     }
+  });
+
+  it("shows the stored areas on a map, with a place for its credits", async () => {
+    const { text } = await get("/");
+    const pictures = loaded(text).filter((u) => /\/coverage-\w+\./.test(u));
+    expect(pictures).toHaveLength(2);
+    for (const url of pictures) {
+      const res = await SELF.fetch(`${ORIGIN}${url}`);
+      expect(res.headers.get("Content-Type"), url).toContain("image/svg+xml");
+      const svg = await res.text();
+      // A plain drawing: nothing in it runs or loads anything.
+      expect(svg).toMatch(/^<svg xmlns="[^"]+" width="800" /);
+      expect(svg).not.toMatch(/<(?!\/?(?:svg|path)\b)|href|url\(/);
+    }
+    // Filled from the TileJSON, like every credit on the site.
+    expect(text).toMatch(/<figcaption><ul [^>]*data-fact="credits"/);
+    const { features } = JSON.parse(regions) as {
+      features: { properties: { name: string } }[];
+    };
+    const label = text.match(/aria-label="(Map with the stored areas[^"]+)"/)!;
+    for (const f of features) expect(label[1]).toContain(f.properties.name);
   });
 
   it("is the Explorer: a map region, a status line and the pinned MapLibre", async () => {

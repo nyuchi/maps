@@ -85,7 +85,7 @@ export const PAGES = [
  * /assets is not assumed immutable.
  */
 const IMMUTABLE =
-  /^\/assets\/(?:site\/[A-Za-z0-9._-]+\.[A-Za-z0-9_-]{8}\.(?:js|css|png)|vendor\/[a-z0-9-]+\/\d+\.\d+\.\d+\/[A-Za-z0-9._-]+)$/;
+  /^\/assets\/(?:site\/[A-Za-z0-9._-]+\.[A-Za-z0-9_-]{8}\.(?:js|css|png|svg)|vendor\/[a-z0-9-]+\/\d+\.\d+\.\d+\/[A-Za-z0-9._-]+)$/;
 
 type Ctx = Context<AppEnv>;
 

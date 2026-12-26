@@ -10,9 +10,11 @@ import StateMessage from "@bundu/ui/app/StateMessage.astro";
 import Icon from "@bundu/ui/Icon.astro";
 import Shell from "../layouts/Shell.astro";
 import { CONSOLE_KEYS_URL, MAPS_API_BASE, MAPS_API_ENABLED } from "../config";
-import { AREAS, drawing, formatBounds } from "../lib/coverage";
+import { AREAS, OUTLINE, OUTSIDE, formatBounds } from "../lib/coverage";
+import { HEIGHT, WIDTH } from "../lib/coverage-view.js";
+import mapLight from "../assets/coverage-light.svg?url";
+import mapDark from "../assets/coverage-dark.svg?url";
 
-const d = drawing();
 // The areas mapped in detail, not the TileJSON bounds: those are the whole
 // world, which the archive only holds to zoom 5.
 const detailed = AREAS.map((a) => a.name).join(" and ");
@@ -54,23 +56,19 @@ const missing = [
     <Card padding="md" class="grid content-start gap-[14px]">
       <div>
         <h2 class="text-body font-semibold">Coverage</h2>
-        <p class="mt-1 text-body-sm text-muted-foreground">The areas the archive is built to cover, from the extract region file. The dashed frame is the bounds the TileJSON reports right now.</p>
+        <p class="mt-1 text-body-sm text-muted-foreground">The outlined areas are stored in full, down to streets and buildings. Everywhere else the map shows coasts, countries and large cities.</p>
       </div>
-      <svg
-        id="coverage-drawing"
-        class="maps-coverage"
-        viewBox={`0 0 ${d.width} ${d.height}`}
-        role="img"
-        aria-label={`Outline map of the stored areas: ${AREAS.map((a) => a.name).join(" and ")}.`}
-        data-west={d.west}
-        data-north={d.north}
-        data-scale={d.scale}
-        data-width={d.width}
-        data-height={d.height}
-      >
-        <path class="grid" d={d.lines} />
-        {d.paths.map((p) => <path class="area" d={p.d} />)}
-      </svg>
+      <figure class="grid gap-2">
+        <div class="maps-coverage">
+          <img class="light" src={mapLight} width={WIDTH} height={HEIGHT} alt="" loading="lazy" decoding="async" />
+          <img class="dark" src={mapDark} width={WIDTH} height={HEIGHT} alt="" loading="lazy" decoding="async" />
+          <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={`Map with the stored areas outlined: ${AREAS.map((a) => a.name).join(" and ")}.`}>
+            <path class="faded" d={OUTSIDE} />
+            <path class="edge" d={OUTLINE} />
+          </svg>
+        </div>
+        <figcaption><ul role="list" data-fact="credits" class="flex flex-wrap justify-end gap-x-4 text-caption text-muted-foreground"><li>Loading…</li></ul></figcaption>
+      </figure>
       <table class="w-full border-collapse text-body-sm">
         <caption class="sr-only">Stored areas and their bounds, west and south to east and north, in degrees</caption>
         <thead>

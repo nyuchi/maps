@@ -325,30 +325,50 @@ html:not([data-js]) .maps-copy {
   height: 16px;
 }
 
-/* Coverage drawing (Overview): outlines of the stored areas. */
+/* Coverage map (Overview): a picture of the map, light or dark, with the stored
+   areas outlined and the rest faded. If the picture does not load, the outlines stay on
+   the plain ground. Only the shown picture is fetched. */
 .maps-coverage {
-  display: block;
-  width: 100%;
-  height: auto;
+  position: relative;
+  overflow: hidden;
   border-radius: var(--radius-lg);
   background: var(--muted);
 }
-.maps-coverage .area {
-  fill: color-mix(in oklab, var(--color-gold-brand) 24%, transparent);
-  stroke: var(--primary);
-  stroke-width: 1.2;
-  vector-effect: non-scaling-stroke;
+.maps-coverage img {
+  display: block;
+  width: 100%;
+  height: auto;
 }
-.maps-coverage .frame {
+.maps-coverage img.dark,
+[data-theme="dark"] .maps-coverage img.light {
+  display: none;
+}
+[data-theme="dark"] .maps-coverage img.dark {
+  display: block;
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme]) .maps-coverage img.light {
+    display: none;
+  }
+  html:not([data-theme]) .maps-coverage img.dark {
+    display: block;
+  }
+}
+.maps-coverage svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.maps-coverage .faded {
+  fill: var(--card);
+  fill-opacity: 0.55;
+  fill-rule: evenodd;
+}
+.maps-coverage .edge {
   fill: none;
-  stroke: var(--muted-foreground);
-  stroke-width: 1;
-  stroke-dasharray: 4 3;
-  vector-effect: non-scaling-stroke;
-}
-.maps-coverage .grid {
-  stroke: var(--border);
-  stroke-width: 0.75;
+  stroke: var(--primary);
+  stroke-width: 1.5;
   vector-effect: non-scaling-stroke;
 }
 
