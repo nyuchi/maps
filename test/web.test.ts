@@ -312,11 +312,7 @@ describe("GET /embed/ (stubbed assets)", () => {
 // ---- The built site, through the real Worker entry and the real ASSETS ----
 
 const ORIGIN = "https://maps.test";
-const EXTERNAL_LINK_HOSTS = new Set([
-  "platform.nyuchi.com",
-  "docs.nyuchi.com",
-  "status.nyuchi.com",
-]);
+const EXTERNAL_LINK_HOSTS = new Set(["platform.nyuchi.com", "docs.nyuchi.com"]);
 
 async function get(path: string) {
   const res = await SELF.fetch(`${ORIGIN}${path}`);

@@ -4,7 +4,6 @@ import Card from "@bundu/ui/app/Card.astro";
 import PageHeader from "@bundu/ui/app/PageHeader.astro";
 import Icon from "@bundu/ui/Icon.astro";
 import Shell from "../layouts/Shell.astro";
-import { PLATFORM_STATUS_URL } from "../config";
 const columns = ["Check", "Result", "Response", "Time", "Cache-Control"];
 ---
 <Shell
@@ -43,7 +42,7 @@ const columns = ["Check", "Result", "Response", "Time", "Cache-Control"];
   </div>
 
   <Alert variant="info" title="What this page is">
-    <p>Each row is a real request from your browser to this service, with the time it took and the headers that came back. It is a spot check, not a monitor: it keeps no history and says nothing about other places or other times. Status for the Nyuchi platform as a whole is at <a class="underline underline-offset-4" href={PLATFORM_STATUS_URL}>status.nyuchi.com</a>.</p>
+    <p>Each row is a real request from your browser to this service, with the time it took and the headers that came back. It is a spot check, not a monitor: it keeps no history and says nothing about other places or other times.</p>
   </Alert>
 </Shell>
 
