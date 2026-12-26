@@ -45,4 +45,4 @@ To ask, open an issue at https://github.com/nyuchi/maps/issues.
 
 ## Planned
 
-Developer keys and usage counting through the Nyuchi API at api.nyuchi.com. When keys arrive, this file and the dashboard will say what changes.
+Developer keys, and usage for each key, through the Nyuchi API at api.nyuchi.com. When keys arrive, this file and the dashboard will say what changes. What the service records today: https://maps.nyuchi.com/privacy/

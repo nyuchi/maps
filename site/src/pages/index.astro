@@ -13,10 +13,13 @@ import { CONSOLE_KEYS_URL, MAPS_API_BASE, MAPS_API_ENABLED } from "../config";
 import { AREAS, drawing, formatBounds } from "../lib/coverage";
 
 const d = drawing();
+// The areas mapped in detail, not the TileJSON bounds: those are the whole
+// world, which the archive only holds to zoom 5.
+const detailed = AREAS.map((a) => a.name).join(" and ");
 const missing = [
   ["The Maps API at api.nyuchi.com", "Not enabled yet"],
   ["Developer keys for Maps", "Not issued yet"],
-  ["Request, byte and cache counters", "Start when the API is enabled"],
+  ["Usage for each key", "Starts with the API"],
 ];
 ---
 <Shell
@@ -36,15 +39,15 @@ const missing = [
     </Alert>
   ) : (
     <Alert variant="info" title="Open to any website today">
-      <p>Any website can use the map through this site's /v1 addresses, with no key and no sign-up. Keys and usage counting will come from the Nyuchi API at api.nyuchi.com, which does not serve Maps yet, so the Endpoints page marks those addresses as planned.</p>
+      <p>Any website can use the map through this site's /v1 addresses, with no key and no sign-up. Keys, and usage for each key, will come from the Nyuchi API at api.nyuchi.com, which does not serve Maps yet, so the Endpoints page marks those addresses as planned.</p>
     </Alert>
   )}
 
-  <StatTiles label="Service facts, read live from this service" columns={4}>
+  <StatTiles label="Service facts" columns={4}>
     <StatTile label="Service" value="Checking…" note="Asking /health" />
     <StatTile label="Zoom levels" value="Checking…" note="Reading the TileJSON" />
     <StatTile label="Tile format" value="Checking…" note="Reading the TileJSON" />
-    <StatTile label="Coverage" value="Checking…" note="Reading the TileJSON" />
+    <StatTile label="Mapped in detail" value={detailed} note="Up to street level. The rest of the world stops at zoom 5" />
   </StatTiles>
 
   <div class="grid gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
@@ -103,10 +106,12 @@ const missing = [
 
       <Card padding="md" class="grid gap-[14px]">
         <h2 class="text-body font-semibold">Quick actions</h2>
-        <div class="flex flex-wrap gap-[14px]">
+        <div class="grid flex-wrap gap-[14px] sm:flex">
           <Button href="/explorer/" variant="primary"><Icon name="map-pin" class="maps-icon" />Open the Explorer</Button>
-          <Button href="/embed-builder/" variant="outline"><Icon name="code" class="maps-icon" />Build an embed</Button>
-          <Button href="/endpoints/" variant="outline"><Icon name="terminal" class="maps-icon" />Copy a snippet</Button>
+          <div class="grid grid-cols-2 gap-[14px] sm:flex">
+            <Button href="/embed-builder/" variant="outline"><Icon name="code" class="maps-icon" />Embed map</Button>
+            <Button href="/endpoints/" variant="outline"><Icon name="terminal" class="maps-icon" />Copy code</Button>
+          </div>
         </div>
       </Card>
     </div>
@@ -117,12 +122,13 @@ const missing = [
     <StateMessage
       kind="empty"
       level={3}
-      title={MAPS_API_ENABLED ? "Usage is in the Console" : "Usage arrives with the API"}
+      title={MAPS_API_ENABLED ? "Usage is in the Console" : "Usage for each key comes with the API"}
       message={MAPS_API_ENABLED
         ? "Requests, bytes, cache hits and errors per key are shown in the Nyuchi Console, not on this site."
-        : "Requests, bytes and cache hits are counted where keys are checked, at api.nyuchi.com. The Maps API is not enabled there yet, so there is nothing to count. This site does not log who fetches tiles, and it shows no number it cannot back."}
+        : "We count requests by the website or app that made them, and we keep a request log, with IP addresses, for 7 days. The counts are not shown here. When the Maps API at api.nyuchi.com is enabled, the Nyuchi Console will show usage for each key."}
     >
-      <Button href={CONSOLE_KEYS_URL} variant="outline" size="sm">Open keys and usage in the Console<Icon name="external" class="maps-icon" /></Button>
+      <Button href={CONSOLE_KEYS_URL} variant="outline" size="sm">Open the Nyuchi Console<Icon name="external" class="maps-icon" /></Button>
+      <Button href="/privacy/" variant="outline" size="sm">What we record</Button>
     </StateMessage>
     {!MAPS_API_ENABLED && (
       <ul role="list" class="grid gap-[14px] text-body-sm sm:grid-cols-3" aria-label="What is missing">

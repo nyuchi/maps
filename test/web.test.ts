@@ -547,6 +547,12 @@ describe("what the pages say", () => {
     }
   });
 
+  it("says the same about logging on the Overview as on the privacy page", async () => {
+    const { text } = await get("/");
+    expect(text).toContain("a request log, with IP addresses, for 7 days");
+    expect(text).not.toMatch(/does not log|nothing to count/);
+  });
+
   it("sends keys and usage to the Console and builds neither here", async () => {
     const { text } = await get("/");
     expect(text).toContain(
@@ -554,7 +560,7 @@ describe("what the pages say", () => {
     );
     expect(text).toContain("Keys and usage");
     expect(text).toMatch(/>\s*Console\s*</);
-    expect(text).toContain("Usage arrives with the API");
+    expect(text).toContain("Usage for each key comes with the API");
     for (const path of ["/keys/", "/usage/", "/coverage/"]) {
       expect((await SELF.fetch(`${ORIGIN}${path}`)).status, path).toBe(404);
     }
