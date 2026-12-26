@@ -350,8 +350,10 @@ variables from Coolify. The container is non-root.
 
 ## 8. Re-arming and refreshing
 
-- A `dead` cell is re-armed by the owner with `POST rearm`, through the builder CLI (`maps-region-builder rearm
-6/50/31`), which uses the same token.
+- A `dead` cell is re-armed by the owner with the tiles Workflow's `rearm` mode
+  ([`docs/tiles-refresh.md`](tiles-refresh.md), "By hand"), which needs no
+  token. `POST rearm` and the builder CLI (`maps-region-builder rearm 6/50/31`)
+  still do the same while the old builder is kept.
 - Refreshing a region to a newer build is not automatic. It is the same
   `claim` flow with `refresh` requested by the owner; the new object key
   carries the new build date and the manifest swap retires the old one's cache

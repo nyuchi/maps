@@ -13,7 +13,7 @@ It does two jobs with one extract engine:
 | `refresh` | Mondays 03:40 UTC (`40 3 * * MON`)                                                       | `tiles/basemap/<build>-<run>.pmtiles`, then the pointer `tiles/current.json` |
 | `regions` | When demand queues a cell (started by the Worker), and every 30 minutes (`*/30 * * * *`) | `tiles/regions/6-<x>-<y>-<build>.pmtiles`, published through the ledger      |
 
-Two more modes are started by hand: `dry-run` and `rollback` (below).
+Three more modes are started by hand: `dry-run`, `rollback` and `rearm` (below).
 
 ## The extract
 
@@ -99,6 +99,8 @@ or with Wrangler:
 npx wrangler workflows trigger nyuchi-maps-tiles '{"mode":"dry-run"}'
 npx wrangler workflows trigger nyuchi-maps-tiles '{"mode":"refresh","build":"20261220","force":true}'
 npx wrangler workflows trigger nyuchi-maps-tiles '{"mode":"rollback"}'
+npx wrangler workflows trigger nyuchi-maps-tiles '{"mode":"rearm"}'
+npx wrangler workflows trigger nyuchi-maps-tiles '{"mode":"rearm","cell":"6/50/31"}'
 ```
 
 - `dry-run` cuts the z6 cell around Harare from the newest build into a
@@ -107,6 +109,14 @@ npx wrangler workflows trigger nyuchi-maps-tiles '{"mode":"rollback"}'
   deploy.
 - `rollback` points the map back at the previous archive under a fresh
   version, and the weekly run skips builds up to the rolled-back one.
+- `rearm` retries a region that failed four times, or once for good, and so is
+  marked dead: demand never brings it back by itself. Without a `cell` it only
+  lists the dead ones, each with its last error. With one, it puts the cell
+  back in the queue with its attempts reset and builds the queue at once. The
+  run's output gives the cell's `state` afterwards: `done`, or `pending` or
+  `dead` with the reason in `last_error`. It refuses a cell that is not dead,
+  and retrying a region over 1 GiB fails again for the same reason. It needs no
+  token and no server.
 
 ## Watching it
 

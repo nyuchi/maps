@@ -72,6 +72,14 @@ export interface LedgerState {
   today: { new_cells: number; upstream_tiles: number };
 }
 
+/** One cell, as far as the build queue is concerned. */
+export interface CellStatus {
+  cell: string;
+  state: string;
+  attempts: number;
+  last_error: string | null;
+}
+
 const MAX_ATTEMPTS = 4;
 /** Seconds to wait before attempt n+1 after attempt n failed. */
 const BACKOFF = [300, 1800, 10800];
@@ -370,6 +378,23 @@ export class DemandLedger extends DurableObject<Env> {
     );
     this.bump("build_failures");
     return { ok: true, state: "pending" };
+  }
+
+  /** Where one cell stands; null when it was never asked for. */
+  cellStatus(cell: string): CellStatus | null {
+    return this.first<Row & CellStatus>(
+      `SELECT cell, state, attempts, last_error FROM cells WHERE cell = ?`,
+      cell,
+    );
+  }
+
+  /** The cells that no build will take again until they are rearmed. */
+  deadCells(limit = 100): CellStatus[] {
+    return this.all<Row & CellStatus>(
+      `SELECT cell, state, attempts, last_error FROM cells
+       WHERE state = 'dead' ORDER BY cell LIMIT ?`,
+      limit,
+    );
   }
 
   /** Put a dead cell back in the queue (owner action). */

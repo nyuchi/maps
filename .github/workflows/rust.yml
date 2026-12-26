@@ -101,7 +101,9 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: rust
-      - run: cargo install worker-build --locked
+      # Same minor version as the `worker` crate in rust/Cargo.lock: a newer
+      # worker-build refuses an older crate. Move the two together.
+      - run: cargo install worker-build@0.9.0 --locked
       - run: npm ci
       # Both Workers in workerd, over the same R2 fixtures, in each origin-auth
       # mode: every difference in status, contract headers or body bytes fails.
