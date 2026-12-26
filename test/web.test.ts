@@ -613,7 +613,17 @@ describe("what the pages say", () => {
       expect(text, path).toContain('href="#main"');
       expect(text, path).toContain('id="main"');
       expect(text, path).toMatch(/<nav[^>]*aria-label="Maps"/);
-      expect(text, path).toMatch(/<nav[^>]*aria-label="Primary"/);
+      // Mzizi's own header, phone menu and mineral strip, not a copy of them.
+      expect(text, path).toMatch(
+        /<header[^>]*data-slot="mzizi-header"[^>]*data-look="shell"/,
+      );
+      expect(text, path).toMatch(
+        /<nav[^>]*aria-label="Main menu"[^>]*data-slot="mzizi-bottom-nav"/,
+      );
+      expect(text, path).toContain('data-slot="mineral-strip"');
+      // The header's search and the sidebar's both open the palette on the page.
+      expect(text.match(/popovertarget="maps-search"/g), path).toHaveLength(2);
+      expect(text, path).toContain('id="maps-search"');
       expect(text, path).toContain('aria-current="page"');
       expect(text, path).toContain("data-theme-toggle");
       expect(text, path).toContain("data-shell-collapse");
@@ -766,10 +776,13 @@ describe("page sources", () => {
 
   it("draws text buttons and chips as pills and icon-only controls as circles", async () => {
     const css = await builtCss();
-    // The one radius the Dashboard Standard uses for controls is full.
-    expect(css).toMatch(/--radius-sm:\s*9999px/);
-    // Icon-only buttons are equal in width and height.
-    expect(css).toMatch(/aspect-ratio:\s*1[;}]/);
+    // Mzizi's own buttons are pills, with no radius override of ours.
+    expect(css).toMatch(/--r-full:\s*9999px/);
+    expect(css).not.toMatch(/--radius-sm:\s*9999px/);
+    // The header's icon buttons are round and as wide as they are high.
+    expect(css).toMatch(
+      /\[data-slot="?header-icon"?\]\{(?=[^}]*border-radius:\s*9999px)(?=[^}]*width:\s*2\.8125rem)(?=[^}]*[^-]height:\s*2\.8125rem)/,
+    );
     // The map's own controls are round, the copy button is a pill.
     expect(css).toMatch(
       /\.maps-frame \.maplibregl-ctrl-group button[^{]*\{[^}]*border-radius:\s*9999px/,

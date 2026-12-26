@@ -1,15 +1,18 @@
 ---
 import "../styles/global.css";
 import AppShell from "@bundu/ui/app/AppShell.astro";
+import BottomNav from "@bundu/ui/app/BottomNav.astro";
+import BrandMark from "@bundu/ui/app/BrandMark.astro";
+import CommandPalette from "@bundu/ui/app/CommandPalette.astro";
+import Header from "@bundu/ui/app/Header.astro";
+import QuickSearch from "@bundu/ui/app/QuickSearch.astro";
 import SideNav from "@bundu/ui/app/SideNav.astro";
 import WorkspaceSwitcher from "@bundu/ui/app/WorkspaceSwitcher.astro";
 import { groupNav } from "@bundu/ui/app/nav";
 import themeInit from "../scripts/theme-init.js?url";
-import BottomNav from "../components/BottomNav.astro";
 import ThemeToggle from "../components/ThemeToggle.astro";
-import Wordmark from "../components/Wordmark.astro";
-import { DOCS_URL } from "../config";
-import { GROUP_ORDER, NAV, PHONE_NAV } from "../lib/nav";
+import { CONSOLE_KEYS_URL, DOCS_URL } from "../config";
+import { GROUP_ORDER, NAV, PHONE_NAV, SECTIONS } from "../lib/nav";
 import { MAPLIBRE_BASE } from "../lib/maplibre";
 
 interface Props {
@@ -25,6 +28,16 @@ const groups = groupNav(
   NAV.map((n) => ({ ...n })),
   GROUP_ORDER,
 );
+const SHELL = "maps";
+const PALETTE = "maps-search";
+// The header's icon group is always search, the product's own action and the
+// person's profile or sign-in. This site has no accounts of its own: keys and
+// usage live in the Nyuchi Console, so the third button goes to its sign-in.
+const icons = {
+  search: { popovertarget: PALETTE, label: "Search this site" },
+  action: { icon: "map-pin", label: "Open the map", href: "/explorer/", active: current === "/explorer/" },
+  profile: { href: CONSOLE_KEYS_URL, label: "Sign in to the Nyuchi Console" },
+} as const;
 const footerLinks = [
   { label: "Privacy and fair use", href: "/privacy/" },
   { label: "OpenAPI document", href: "/openapi.json" },
@@ -50,16 +63,20 @@ const footerLinks = [
   </head>
   <body class="min-h-dvh bg-background text-foreground antialiased">
     <a href="#main" class="sr-only z-50 rounded-md bg-foreground px-4 py-3 text-background focus:not-sr-only focus:fixed focus:top-4 focus:left-4">Skip to content</a>
-    <AppShell accent="gold" collapsed navLabel="navigation" sidebarLabel="Nyuchi Maps" footerLinks={footerLinks} id="maps">
+    <AppShell accent="gold" navLabel="navigation" sidebarLabel="Nyuchi Maps" footerLinks={footerLinks} id={SHELL}>
+      <Header slot="header" appName="Nyuchi Maps" brand="nyuchi" sections={SECTIONS} current={current} icons={icons} shellId={SHELL} navLabel="navigation" collapsed />
       <WorkspaceSwitcher slot="workspace" name="Developer dashboard" href="/">
-        <Wordmark slot="mark" size={32} />
+        <BrandMark slot="mark" brand="nyuchi" wordmark suffix="Maps" loading="eager" />
       </WorkspaceSwitcher>
+      <QuickSearch slot="search" target={PALETTE} label="Search" />
       <SideNav slot="nav" groups={groups} label="Maps" idPrefix="maps-nav" current={current} />
-      <Wordmark slot="brand" size={28} />
       <ThemeToggle slot="sidebar-footer" />
       <slot />
+      <Fragment slot="overlay">
+        <CommandPalette id={PALETTE} groups={groups} label="Search this site" placeholder="Search pages" />
+        <BottomNav items={PHONE_NAV} current={current} />
+      </Fragment>
     </AppShell>
-    <BottomNav items={PHONE_NAV} current={current} />
     <script>
       import "../scripts/shell.js";
     </script>

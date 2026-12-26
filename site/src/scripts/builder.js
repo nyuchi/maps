@@ -164,7 +164,7 @@ async function readAncestors() {
         const li = document.createElement("li");
         li.dataset.slot = "badge";
         li.className =
-          "inline-flex items-center rounded-sm bg-muted px-3.5 py-px text-body-sm font-mono";
+          "inline-flex items-center rounded-full bg-muted px-3.5 py-px text-body-sm font-mono";
         li.textContent =
           entry === "'self'"
             ? "this site (the preview)"

@@ -1,6 +1,7 @@
+import type { NavItem } from "@bundu/ui/app/nav";
 import { CONSOLE_KEYS_URL } from "../config";
 
-/** The sidebar, the drawer and (for the first five) the phone's bottom bar. */
+/** The sidebar, the drawer and the search palette. */
 export const NAV = [
   {
     href: "/",
@@ -32,12 +33,11 @@ export const NAV = [
   },
   {
     href: CONSOLE_KEYS_URL,
-    label: "Keys and usage",
+    label: "Keys",
     icon: "key",
     group: "Manage",
     badge: "Console",
-    description:
-      "Opens the Nyuchi Console, where API keys and usage live once the Maps API is enabled",
+    description: "Keys and usage, in the Nyuchi Console",
   },
   {
     href: "/docs/",
@@ -57,10 +57,18 @@ export const NAV = [
 
 export const GROUP_ORDER = ["Maps", "Build", "Manage", "Learn"];
 
-export const PHONE_NAV = [
+/** The header's sections, from 48rem. */
+export const SECTIONS = [
+  { href: "/explorer/", label: "Explorer" },
+  { href: "/endpoints/", label: "Endpoints" },
+  { href: "/docs/", label: "Docs" },
+];
+
+/** The phone menu: four places in the pill, and the map as the round button beside it. */
+export const PHONE_NAV: NavItem[] = [
   { href: "/", label: "Overview", icon: "home" },
   { href: "/endpoints/", label: "Endpoints", icon: "terminal" },
-  { href: "/explorer/", label: "Explorer", icon: "map-pin", fab: true },
   { href: "/embed-builder/", label: "Embed", icon: "code" },
   { href: "/docs/", label: "Docs", icon: "book" },
+  { href: "/explorer/", label: "Explorer", icon: "map-pin" },
 ];

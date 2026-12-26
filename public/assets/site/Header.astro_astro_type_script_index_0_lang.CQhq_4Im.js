@@ -1,0 +1,1 @@
+function e(){for(let e of document.querySelectorAll(`[data-slot="mzizi-header"][data-look]`))e.toggleAttribute(`data-scrolled`,window.scrollY>7)}e(),window.addEventListener(`scroll`,e,{passive:!0}),document.addEventListener(`astro:page-load`,e);

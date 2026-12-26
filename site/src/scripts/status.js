@@ -70,7 +70,7 @@ function row(r) {
     if (i === 1) {
       const badge = document.createElement("span");
       badge.dataset.slot = "badge";
-      badge.className = `inline-flex items-center rounded-sm px-3.5 py-px text-caption font-medium ${r.ok ? "bg-malachite-container text-malachite-on-container" : "bg-terracotta-container text-terracotta-on-container"}`;
+      badge.className = `inline-flex items-center rounded-full px-3.5 py-px text-caption font-medium ${r.ok ? "bg-malachite-container text-malachite-on-container" : "bg-terracotta-container text-terracotta-on-container"}`;
       badge.textContent = text;
       value.append(badge);
     } else {

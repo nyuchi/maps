@@ -220,9 +220,10 @@ are MapLibre's attribution control reading the TileJSON; no parameter hides it.
 
 `site/` is an Astro 7 project with its own `package.json` and lockfile (the
 Worker's install, tests and typecheck do not need it), built on the Mzizi
-Dashboard Standard: `@bundu/ui` 0.17.0 pinned exactly, the same pin as the
-Console, with Radix icons through a one-file icon seam, pills and round
-icon-only controls through one radius override. `src/config.ts` is the one
+Dashboard Standard: `@bundu/ui` 1.4.0 pinned exactly, with Mzizi's own icons.
+The frame is Mzizi's `AppShell` with its `Header`, `SideNav`, `CommandPalette`
+and `BottomNav`, put together in `src/layouts/Shell.astro`; the site restyles
+none of it. `src/config.ts` is the one
 place that holds `MAPS_API_ENABLED` (flip it when the Nyuchi API serves Maps),
 the API base and the Console keys URL. Pages read only this service's own
 `/health`, `/v1/tiles.json`, styles, tiles and `/openapi.json` at run time; no
