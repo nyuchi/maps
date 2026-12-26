@@ -22,7 +22,6 @@ export const CONSOLE_KEYS_URL =
   "https://platform.nyuchi.com/dashboard/developer/keys";
 
 export const DOCS_URL = "https://docs.nyuchi.com";
-export const PLATFORM_STATUS_URL = "https://status.nyuchi.com";
 
 /** What the API badge says, in one phrase. */
 export const API_BADGE = MAPS_API_ENABLED
