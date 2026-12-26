@@ -42,7 +42,7 @@ pub const EMBED_PERMISSIONS_POLICY: &str =
 
 static IMMUTABLE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"^/assets/(?:site/[A-Za-z0-9._-]+\.[A-Za-z0-9_-]{8}\.(?:js|css|png)|vendor/[a-z0-9-]+/\d+\.\d+\.\d+/[A-Za-z0-9._-]+)$",
+        r"^/assets/(?:site/[A-Za-z0-9._-]+\.[A-Za-z0-9_-]{8}\.(?:js|css|png|svg)|vendor/[a-z0-9-]+/\d+\.\d+\.\d+/[A-Za-z0-9._-]+)$",
     )
     .expect("valid regex")
 });
@@ -116,6 +116,10 @@ mod tests {
         );
         assert_eq!(
             asset_cache_control("/assets/vendor/maplibre-gl/6.19.0/maplibre-gl.js"),
+            CACHE_IMMUTABLE
+        );
+        assert_eq!(
+            asset_cache_control("/assets/site/coverage-light.abcd1234.svg"),
             CACHE_IMMUTABLE
         );
         assert_eq!(asset_cache_control("/assets/site/app.js"), CACHE_STATIC);
