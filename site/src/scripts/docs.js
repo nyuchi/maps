@@ -66,7 +66,7 @@ function operation(path, method, op) {
   s.append(
     h(
       "span",
-      "inline-flex rounded-sm bg-muted px-3.5 text-caption font-semibold uppercase",
+      "inline-flex rounded-full bg-muted px-3.5 text-caption font-semibold uppercase",
       method,
     ),
     h("code", "font-mono text-body-sm break-all", path),

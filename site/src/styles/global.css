@@ -1,15 +1,15 @@
 /*
  * Nyuchi Maps dashboard stylesheet: Tailwind v4 over the Mzizi tokens from
  * @bundu/ui, the Nyuchi brand overlay last among them, then two overlays that
- * are ours: maps-pill.css (pills and round icon controls, proposed upstream to
- * the Dashboard Standard) and maps.css (the map, its controls, code blocks).
+ * are ours: maps-shell.css (what we add to the shell: soft cards, the theme
+ * switch) and maps.css (the map, its controls, code blocks).
  */
 @import "tailwindcss";
 @import "@bundu/ui/styles/theme.css";
 @import "@bundu/ui/styles/globals.css";
 @import "@bundu/ui/styles/color-scheme.css";
 @import "@bundu/ui/styles/brand-nyuchi.css";
-@import "./maps-pill.css";
+@import "./maps-shell.css";
 @import "./maps.css";
 @source "../../node_modules/@bundu/ui/src";
 @source "../";

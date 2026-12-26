@@ -1,6 +1,6 @@
 // Progressive enhancement for the dashboard frame. Without this script every
-// page still reads and navigates: the theme follows the system, the collapse
-// toggle is the shell's own checkbox, and copy buttons stay hidden.
+// page still reads and navigates: the theme follows the system, and copy
+// buttons stay hidden.
 const root = document.documentElement;
 const dark = matchMedia("(prefers-color-scheme: dark)");
 const effective = () => root.dataset.theme ?? (dark.matches ? "dark" : "light");
@@ -48,38 +48,6 @@ if (themeBtn) {
       );
     }
   });
-}
-
-// Collapse: the shell's checkbox stays the source of truth; a real button
-// with aria-expanded replaces its label so assistive technology hears a
-// button, not a checkbox. TODO(mzizi): this should be the shell's behaviour.
-const box = document.querySelector("[data-shell-collapse]");
-const lab = box && document.querySelector(`label[for="${box.id}"]`);
-if (box && lab) {
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.className =
-    lab.className.replace(/\bcursor-pointer\b/, "") + " cursor-pointer";
-  for (const node of lab.childNodes) {
-    if (!(node instanceof Element && node.classList.contains("sr-only")))
-      btn.append(node.cloneNode(true));
-  }
-  const sidebar = box
-    .closest("[data-slot=app-shell]")
-    ?.querySelector("[data-slot=app-sidebar]");
-  if (sidebar?.id) btn.setAttribute("aria-controls", sidebar.id);
-  const sync = () => {
-    btn.setAttribute("aria-expanded", String(!box.checked));
-    const text = box.checked ? "Expand navigation" : "Collapse navigation";
-    btn.setAttribute("aria-label", text);
-    btn.title = text;
-  };
-  sync();
-  btn.addEventListener("click", () => box.click());
-  box.addEventListener("change", sync);
-  box.setAttribute("aria-hidden", "true");
-  box.tabIndex = -1;
-  lab.replaceWith(btn);
 }
 
 // Copy buttons: data-copy="text" or data-copy-from="#id" (the text of that element).
