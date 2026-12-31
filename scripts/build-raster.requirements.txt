@@ -1,0 +1,11 @@
+# For scripts/build-raster.py only. Nothing here is part of the Workers.
+affine==3.0.1
+attrs==26.1.0
+certifi==2026.11.20
+click==8.5.1
+numpy==2.6.0
+pillow==13.0.0
+pmtiles==3.8.2
+pyparsing==3.3.4
+rasterio==1.5.2
+shapely==2.2.0

@@ -1,0 +1,111 @@
+# Builds the satellite or the terrain archive from open data and puts it in the
+# bucket, by hand only (docs/raster-sources.md). It writes one new object under
+# tiles/satellite/ or tiles/terrain/ and refuses to replace one that exists, so
+# it cannot touch the street map or anything already served. Nothing reads the
+# new object until a source in src/sources.ts names it.
+#
+# It runs in the `production` GitHub Environment, which holds
+# CLOUDFLARE_API_TOKEN (it needs R2 write here) and CLOUDFLARE_ACCOUNT_ID.
+# Neither value is ever printed, and the build step never sees them.
+
+name: Build raster archive
+
+on:
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: Which archive to build
+        type: choice
+        options: [satellite, terrain]
+        required: true
+      version:
+        description: "Version in the file name, for example 2021-1 or glo30-1"
+        type: string
+        required: true
+      zoom:
+        description: Deepest zoom for all regions
+        type: string
+        default: "10"
+      detail:
+        description: "Box to take deeper: west,south,east,north (empty for none)"
+        type: string
+        default: ""
+      detail_zoom:
+        description: Deepest zoom inside that box
+        type: string
+        default: ""
+      upload:
+        description: Put the archive in the bucket (off = build and measure only)
+        type: boolean
+        default: false
+
+concurrency:
+  group: build-raster-${{ inputs.kind }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    environment:
+      name: production
+    env:
+      KIND: ${{ inputs.kind }}
+      VERSION: ${{ inputs.version }}
+      ZOOM: ${{ inputs.zoom }}
+      DETAIL: ${{ inputs.detail }}
+      DETAIL_ZOOM: ${{ inputs.detail_zoom }}
+      BUCKET: nyuchi-maps
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Check the inputs
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[a-z0-9][a-z0-9.-]{0,40}$ ]] || { echo "::error::bad version"; exit 1; }
+          [[ "$ZOOM" =~ ^[0-9]{1,2}$ ]] || { echo "::error::bad zoom"; exit 1; }
+          [[ "$DETAIL" =~ ^[0-9.,-]*$ ]] || { echo "::error::bad box"; exit 1; }
+          [[ "$DETAIL_ZOOM" =~ ^[0-9]{0,2}$ ]] || { echo "::error::bad detail zoom"; exit 1; }
+          echo "KEY=tiles/${KIND}/${VERSION}.pmtiles" >> "$GITHUB_ENV"
+
+      # Before the long build: can this token write to the bucket, and is the
+      # name free? scripts/r2-put.sh signs in with the API token's own S3 keys.
+      - name: Check the bucket
+        if: inputs.upload
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: bash scripts/r2-put.sh --check "$BUCKET" "$KEY"
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --only-binary :all: \
+            -r scripts/build-raster.requirements.txt
+          args=("$KIND" --zoom "$ZOOM" --out "$RUNNER_TEMP/out.pmtiles")
+          if [ -n "$DETAIL" ]; then
+            args+=("--detail=$DETAIL" --detail-zoom "$DETAIL_ZOOM")
+          fi
+          "$RUNNER_TEMP/venv/bin/python" -u scripts/build-raster.py "${args[@]}" \
+            | tee "$RUNNER_TEMP/build.log"
+          {
+            echo "### ${KEY}"
+            echo '```'
+            tail -n 20 "$RUNNER_TEMP/build.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Put it in the bucket
+        if: inputs.upload
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: bash scripts/r2-put.sh "$RUNNER_TEMP/out.pmtiles" "$BUCKET" "$KEY"
