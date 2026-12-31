@@ -207,7 +207,12 @@ paths:
         - name: name
           in: path
           required: true
-          schema: {type: string, enum: [light, dark]}
+          description: |
+            `light` and `dark` are the street map. `satellite` is a picture from
+            2021 under the roads and names: every stored region to zoom 10 and
+            Zimbabwe to zoom 14. `terrain` is the light street map with the
+            hills shaded.
+          schema: {type: string, enum: [light, dark, satellite, terrain]}
         - name: lang
           in: query
           required: false
@@ -290,8 +295,12 @@ components:
       name: source
       in: path
       required: true
-      description: A registered tile source id (see src/sources.ts).
-      schema: {type: string, pattern: "^[a-z][a-z0-9-]{0,31}$", examples: [basemap]}
+      description: |
+        A registered tile source id. `basemap` is the street map (`mvt`).
+        `satellite` is a yearly picture from Sentinel-2, 2021 (`webp`, 256
+        pixels). `terrain` is elevation from the Copernicus DEM, for hill
+        shading and 3D (`webp`, 512 pixels, Terrarium encoding).
+      schema: {type: string, pattern: "^[a-z][a-z0-9-]{0,31}$", examples: [basemap, satellite, terrain]}
   headers:
     ETag:
       description: Strong validator; send it back as `If-None-Match`.

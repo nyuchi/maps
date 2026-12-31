@@ -15,6 +15,8 @@ export interface Credit {
   readonly text: string;
   /** Where the credit links to. */
   readonly url: string;
+  /** Shown only for the sources that name it (src/sources.ts), not by default. */
+  readonly bySource?: boolean;
 }
 
 export const CREDITS: readonly Credit[] = [
@@ -28,6 +30,21 @@ export const CREDITS: readonly Credit[] = [
     id: "osm",
     text: "© OpenStreetMap contributors",
     url: "https://www.openstreetmap.org/copyright",
+  },
+  {
+    // Required by CC BY 4.0 (the ESA WorldCover Sentinel-2 yearly picture), in
+    // the publisher's own words.
+    id: "worldcover",
+    text: "ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium",
+    url: "https://esa-worldcover.org",
+    bySource: true,
+  },
+  {
+    // Article 6(b) of the Copernicus DEM licence: this wording is set.
+    id: "copernicus-dem",
+    text: "Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved",
+    url: "https://registry.opendata.aws/copernicus-dem/",
+    bySource: true,
   },
   // TODO(protomaps): add a Protomaps credit here ONLY if its terms ask for
   // one. As recorded when this was written, the Protomaps basemap downloads
@@ -46,7 +63,7 @@ function escapeHtml(text: string): string {
 }
 
 function select(ids?: readonly string[]): readonly Credit[] {
-  return ids ? CREDITS.filter((c) => ids.includes(c.id)) : CREDITS;
+  return CREDITS.filter((c) => (ids ? ids.includes(c.id) : !c.bySource));
 }
 
 /** HTML for TileJSON / MapLibre attribution controls (all credits by default). */

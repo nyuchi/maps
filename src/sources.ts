@@ -3,10 +3,10 @@ import { currentArchive, type Pointer } from "./current";
 import type { Env } from "./types";
 
 /**
- * A tile source is one PMTiles archive in the bucket. The Worker is built
- * for several: the base map is the only one today; a places overlay (for
- * example Kweli) would be a second archive, a second entry here and a second
- * var, with no change to the request path.
+ * A tile source is one PMTiles archive in the bucket: the street map (the
+ * default), a satellite picture and the shape of the land. Another one (for
+ * example Kweli places) is an archive and an entry here, with no change to the
+ * request path.
  */
 export interface SourceDef {
   /** URL-safe id, used in `/v1/sources/{id}/...`. */
@@ -22,6 +22,11 @@ export interface SourceDef {
    * TILES_KEY and TILES_VERSION as the fallback. Only the base map has one.
    */
   readonly pointer?: boolean;
+  /**
+   * Keys this source's cached tiles, for an archive that has no pointer. Name
+   * the archive and the version together: a new build is a new key here.
+   */
+  readonly version?: string;
 }
 
 export const DEFAULT_SOURCE_ID = "basemap";
@@ -33,6 +38,19 @@ export const SOURCES: Readonly<Record<string, SourceDef>> = {
     defaultKey: DEFAULT_TILES_KEY,
     pointer: true,
   },
+  // Built by scripts/build-raster.py from open data (docs/raster-sources.md).
+  satellite: {
+    id: "satellite",
+    defaultKey: "tiles/satellite/2021-1.pmtiles",
+    version: "2021-1",
+    creditIds: ["nyuchi-maps", "worldcover"],
+  },
+  terrain: {
+    id: "terrain",
+    defaultKey: "tiles/terrain/glo30-1.pmtiles",
+    version: "glo30-1",
+    creditIds: ["nyuchi-maps", "copernicus-dem"],
+  },
 };
 
 export function sourceKey(env: Env, def: SourceDef): string {
@@ -41,12 +59,16 @@ export function sourceKey(env: Env, def: SourceDef): string {
 
 /**
  * The archive a request reads, and the version that keys its cached tiles:
- * the pointer's for the base map when there is one, else the vars'.
+ * the pointer's for the base map when there is one, else the source's own,
+ * else the vars'.
  */
 export async function resolveSource(
   env: Env,
   def: SourceDef,
 ): Promise<Pointer> {
   if (def.pointer) return currentArchive(env, sourceKey(env, def));
-  return { key: sourceKey(env, def), version: env.TILES_VERSION ?? "" };
+  return {
+    key: sourceKey(env, def),
+    version: def.version ?? env.TILES_VERSION ?? "",
+  };
 }

@@ -39,7 +39,10 @@ describe("GET /v1/tiles.json", () => {
     const res = await call("/v1/tiles.json", makeEnv(bucketWithArchive()));
     const { attribution } = (await res.json()) as { attribution: string };
     for (const c of CREDITS) {
-      expect(attribution.split(c.text).length - 1, c.text).toBe(1);
+      // A credit of the satellite or terrain source is not the base map's.
+      expect(attribution.split(c.text).length - 1, c.text).toBe(
+        c.bySource ? 0 : 1,
+      );
     }
   });
 

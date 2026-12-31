@@ -20,12 +20,9 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  language_script_pairs,
-  layers,
-  namedFlavor,
-} from "@protomaps/basemaps";
+import { language_script_pairs } from "@protomaps/basemaps";
 import { parse as parseYaml } from "yaml";
+import { STYLE_NAMES as STYLES, buildStyle } from "../src/styles.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "rust/crates/maps-core/golden");
@@ -34,19 +31,10 @@ const all = process.argv.includes("--all");
 
 const BASE = "@@BASE@@";
 const LANG = "@@LANG@@";
-const STYLES = ["light", "dark"];
 
-/** Exactly what src/styles.ts builds, then JSON.stringify'd as jsonResponse does. */
-function style(name, base, lang) {
-  return JSON.stringify({
-    version: 8,
-    name: `Nyuchi basemap ${name}`,
-    sources: { protomaps: { type: "vector", url: `${base}/v1/tiles.json` } },
-    glyphs: `${base}/v1/fonts/{fontstack}/{range}.pbf`,
-    sprite: `${base}/v1/sprites/${name}`,
-    layers: layers("protomaps", namedFlavor(name), { lang }),
-  });
-}
+/** What src/styles.ts builds, JSON.stringify'd as jsonResponse does. */
+const style = (name, base, lang) =>
+  JSON.stringify(buildStyle(name, base, lang));
 
 const template = (name, lang) =>
   style(name, BASE, lang).replaceAll(`name:${lang}"`, `name:${LANG}"`);
@@ -114,7 +102,7 @@ if (all) {
       }
     }
   }
-  console.log(`proved ${n} styles (every 2 and 3 letter code, both styles)`);
+  console.log(`proved ${n} styles (every 2 and 3 letter code, every style)`);
 }
 
 let stale = 0;

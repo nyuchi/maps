@@ -39,8 +39,56 @@ const get = (path: string, b = bucket()) =>
   call(path, makeEnv(b), undefined, undefined, worker);
 
 describe("tile sources", () => {
-  it("ships exactly one source: the base map", () => {
-    expect(Object.keys(SOURCES)).toEqual([DEFAULT_SOURCE_ID]);
+  it("ships the base map, the satellite picture and the terrain", () => {
+    expect(Object.keys(SOURCES)).toEqual([
+      DEFAULT_SOURCE_ID,
+      "satellite",
+      "terrain",
+    ]);
+  });
+
+  it("serves a picture source as WebP, with its own credits", async () => {
+    const b = new StubBucket().put(
+      SOURCES.satellite!.defaultKey,
+      buildPmtiles([{ z: 0, x: 0, y: 0, data: OVERLAY_TILE }], {
+        tileType: 4,
+        tileCompression: 1,
+        maxZoom: 14,
+      }),
+      "sat1",
+    );
+    const env = makeEnv(b);
+    const tile = await call("/v1/sources/satellite/tiles/0/0/0.webp", env);
+    expect(tile.status).toBe(200);
+    expect(tile.headers.get("Content-Type")).toBe("image/webp");
+    expect(tile.headers.get("Content-Encoding")).toBeNull();
+    const doc = (await (
+      await call("/v1/sources/satellite/tiles.json", env)
+    ).json()) as any;
+    expect(doc.tiles[0]).toBe(
+      "https://maps.nyuchi.com/v1/sources/satellite/tiles/{z}/{x}/{y}.webp",
+    );
+    expect(doc.vector_layers).toBeUndefined();
+    expect(doc.attribution).toContain("Copernicus Sentinel data (2021)");
+    expect(doc.attribution).not.toContain("OpenStreetMap");
+  });
+
+  it("answers 503 for a source whose archive is not in the bucket, and leaves the base map alone", async () => {
+    const b = bucket();
+    const env = makeEnv(b);
+    for (const id of ["satellite", "terrain"]) {
+      const res = await call(`/v1/sources/${id}/tiles.json`, env);
+      expect(res.status, id).toBe(503);
+    }
+    expect((await call("/v1/tiles.json", env)).status).toBe(200);
+  });
+
+  it("keys each added archive's cached tiles by its own version", () => {
+    for (const id of ["satellite", "terrain"]) {
+      const def = SOURCES[id]!;
+      expect(def.version).toBeTruthy();
+      expect(def.defaultKey).toContain(def.version!);
+    }
   });
 
   it("serves each source from its own archive", async () => {

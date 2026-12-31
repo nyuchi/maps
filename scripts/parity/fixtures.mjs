@@ -151,6 +151,29 @@ const files = {
   }),
 };
 
+// The satellite source: stored WebP, no tile compression.
+files["tiles/satellite/2021-1.pmtiles"] = build(
+  [
+    [0, 0, 0],
+    [1, 1, 1],
+  ].map(([z, x, y]) => ({
+    z,
+    x,
+    y,
+    data: Buffer.from(`fake-webp:${z}/${x}/${y}`),
+  })),
+  {
+    leaf: false,
+    tileType: 4,
+    tileCompression: 1,
+    minZoom: 0,
+    maxZoom: 14,
+    bounds: [25.2, -22.45, 33.1, -15.55],
+    center: [31.05, -17.83, 6],
+    metadata: { name: "satellite fixture" },
+  },
+);
+
 // A region for cell 6/33/34 (west of Angola): 12.. 14 deep, bounds inside the cell.
 const cellW = (33 / 64) * 360 - 180,
   cellE = (34 / 64) * 360 - 180;

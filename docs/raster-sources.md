@@ -45,10 +45,10 @@ South East Asia). `--detail` takes one box deeper; the box above is Zimbabwe. A
 source file the publisher does not have is sea. Any other failed read stops the
 build, so a network error can never leave a hole in the map.
 
-Sizes, worked out from part of each build (the workflow prints the real ones):
-about 3.5 GB for terrain and 1.5 GB for satellite. R2 storage is $0.015 a GB each
-month ($0.0185 from 15 March 2027), so both together cost about 8 to 10 US cents
-a month. R2 charges nothing for traffic out. Satellite at zoom 14 for every
+Sizes on 31 December 2026: `glo30-1` is 2.52 GB (40 minutes to build) and
+`2021-1` is 1.24 GB (30 minutes). R2 storage is $0.015 a GB each month ($0.0185
+from 15 March 2027), so both together cost about 6 to 7 US cents a month. R2
+charges nothing for traffic out. Satellite at zoom 14 for every
 region would be about 80 GB, or $1.20 to $1.50 a month.
 
 ## Putting an archive in the bucket

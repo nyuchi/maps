@@ -144,8 +144,23 @@ export function corpus({ sign, builderToken, authMode, prod = false }) {
   get("/v1/tiles/2/2/2.mvt/", {}, "tile trailing slash");
   get("/v1/sources/nope/tiles/2/2/2.mvt");
 
+  // The picture sources: satellite is in the fixtures, terrain is not (503).
+  for (const s of ["satellite", "terrain"]) {
+    get(`/v1/sources/${s}/tiles.json`);
+    for (const t of ["0/0/0.webp", "1/0/0.webp", "15/0/0.webp", "0/0/0.mvt"])
+      get(`/v1/sources/${s}/tiles/${t}`);
+  }
+
   // Styles.
-  for (const n of ["light", "dark", "sepia", "Light", "light.png"])
+  for (const n of [
+    "light",
+    "dark",
+    "satellite",
+    "terrain",
+    "sepia",
+    "Light",
+    "light.png",
+  ])
     get(`/v1/styles/${n}.json`);
   get("/v1/styles/light");
   for (const l of [

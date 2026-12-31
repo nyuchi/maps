@@ -9,6 +9,7 @@ import {
   NavigationControl,
   ScaleControl,
 } from "maplibre-gl";
+import { CANNOT_DRAW, canDraw } from "./can-draw.js";
 
 const AREA_FRAME = [
   [-18.0, -35.5],
@@ -31,17 +32,18 @@ const lngLat = (text) => {
 
 const dark = matchMedia("(prefers-color-scheme: dark)");
 const asked = params.get("style");
-const styleName =
-  asked === "light" || asked === "dark"
-    ? asked
-    : dark.matches
-      ? "dark"
-      : "light";
+const styleName = ["light", "dark", "satellite", "terrain"].includes(asked)
+  ? asked
+  : dark.matches
+    ? "dark"
+    : "light";
 const langParam = params.get("lang");
 const lang = langParam && /^[a-z]{2,3}$/.test(langParam) ? langParam : null;
 const styleUrl = (name) =>
   `/v1/styles/${name}.json${lang ? `?lang=${lang}` : ""}`;
-document.documentElement.dataset.theme = styleName;
+// The page around the map has only a light and a dark look.
+document.documentElement.dataset.theme =
+  { satellite: "dark", terrain: "light" }[styleName] ?? styleName;
 
 const centre = params.has("center") ? lngLat(params.get("center")) : null;
 const zoom = num(params.get("zoom"), 0, 22);
@@ -69,6 +71,12 @@ const label = (params.get("label") ?? "").trim().slice(0, 100);
 const mapEl = document.getElementById("map");
 mapEl.setAttribute("aria-label", label || "Map");
 if (label) document.title = `${label} · Nyuchi Maps`;
+
+if (!canDraw()) {
+  const note = document.getElementById("status");
+  note.textContent = CANNOT_DRAW;
+  note.hidden = false;
+}
 
 const map = new MapLibreMap(options);
 if (params.get("controls") !== "0") {

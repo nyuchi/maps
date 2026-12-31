@@ -6,7 +6,7 @@ Base URL: https://maps.nyuchi.com/v1
 
 ## Start here
 
-- MapLibre GL JS: set the map's style to https://maps.nyuchi.com/v1/styles/light.json (or dark.json). Add ?lang=sn (or another language code) to pick the label language.
+- MapLibre GL JS: set the map's style to https://maps.nyuchi.com/v1/styles/light.json (or dark.json, satellite.json, terrain.json). Add ?lang=sn (or another language code) to pick the label language.
 - TileJSON 3.0.0, with the credits: https://maps.nyuchi.com/v1/tiles.json
 - OpenAPI 3.1 contract: https://maps.nyuchi.com/openapi.json
 - Developer dashboard, snippets and live map: https://maps.nyuchi.com/
@@ -15,7 +15,11 @@ Base URL: https://maps.nyuchi.com/v1
 
 - /v1/tiles.json: TileJSON for the archive
 - /v1/tiles/{z}/{x}/{y}.mvt: one vector tile, gzip
-- /v1/styles/light.json, /v1/styles/dark.json: MapLibre styles
+- /v1/styles/light.json, /v1/styles/dark.json: MapLibre styles for the street map
+- /v1/styles/satellite.json: a satellite picture from 2021 under roads and names. Africa and South East Asia to zoom 10, Zimbabwe to zoom 14 (about 10 metres a pixel). Not live, and not sharp enough for single cars or people
+- /v1/styles/terrain.json: the light street map with the hills shaded
+- /v1/sources/satellite/tiles.json and /v1/sources/satellite/tiles/{z}/{x}/{y}.webp: the picture alone, 256 pixel tiles, for Leaflet, OpenLayers and QGIS
+- /v1/sources/terrain/tiles.json and /v1/sources/terrain/tiles/{z}/{x}/{y}.webp: elevation, 512 pixel tiles in Terrarium encoding, for hill shading and 3D
 - /v1/fonts/{stack}/{range}.pbf: glyphs
 - /v1/sprites/{name}.json, /v1/sprites/{name}.png (and @2x): icons
 - /health: liveness
@@ -31,11 +35,11 @@ Base URL: https://maps.nyuchi.com/v1
 
 ## Credits are required
 
-The tiles are a Produced Work under the Open Database Licence (ODbL). Show the credit on every map. Take its text from the TileJSON attribution field and never retype it. MapLibre, the Leaflet adapter and OpenLayers show it for you when they read the style or the TileJSON.
+The tiles are a Produced Work under the Open Database Licence (ODbL). Show the credit on every map. Take its text from the TileJSON attribution field and never retype it. MapLibre, the Leaflet adapter and OpenLayers show it for you when they read the style or the TileJSON. The satellite and terrain sources have credits of their own, set by their publishers: take them from each source's TileJSON.
 
 ## The embed page is open too
 
-Any website may frame the embed page (https://maps.nyuchi.com/embed/). Parameters: center and each marker are longitude,latitude; markers are separated by | (up to 50); zoom is 0 to 22; label names the map for screen readers; style is light or dark; controls=0 hides the zoom buttons. The embed builder at https://maps.nyuchi.com/embed-builder/ writes the snippet.
+Any website may frame the embed page (https://maps.nyuchi.com/embed/). Parameters: center and each marker are longitude,latitude; markers are separated by | (up to 50); zoom is 0 to 22; label names the map for screen readers; style is light, dark, satellite or terrain; controls=0 hides the zoom buttons. The embed builder at https://maps.nyuchi.com/embed-builder/ writes the snippet.
 
 ## What still needs approval
 

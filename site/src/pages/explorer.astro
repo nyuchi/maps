@@ -7,12 +7,12 @@ import Shell from "../layouts/Shell.astro";
 <Shell
   title="Explorer"
   current="/explorer/"
-  description="The live Nyuchi base map, in light and dark."
+  description="The live Nyuchi map: streets, satellite and terrain."
   map
 >
   <PageHeader
     title="Explorer"
-    description="The live base map, drawn from this service's own tiles. The theme switch in the sidebar changes the map between light and dark."
+    description="The live map, drawn from this service's own tiles. The theme switch in the sidebar changes the street map between light and dark."
     docsHref="/docs/"
   />
   <div class="grid gap-5 xl:grid-cols-[minmax(0,1fr)_21rem]">
@@ -28,6 +28,18 @@ import Shell from "../layouts/Shell.astro";
     </div>
 
     <div class="grid content-start gap-5">
+      <Card padding="md" class="grid gap-[14px]">
+        <fieldset id="map-type" class="grid gap-[14px]">
+          <legend class="mb-[14px] text-body font-semibold">Map type</legend>
+          {[["streets", "Streets"], ["satellite", "Satellite"], ["terrain", "Terrain"]].map(([value, label], i) => (
+            <label class="flex min-h-6 items-center gap-[14px] text-body-sm pointer-coarse:min-h-12">
+              <input type="radio" name="map-type" value={value} checked={i === 0} />
+              {label}
+            </label>
+          ))}
+        </fieldset>
+        <p class="text-caption text-muted-foreground">The satellite picture is from 2021. It is sharpest in Zimbabwe.</p>
+      </Card>
       <Card padding="md" class="grid gap-[14px]">
         <h2 class="text-body font-semibold">This view</h2>
         <p id="readout" class="maps-readout font-mono text-body-sm" aria-live="off">Loading…</p>

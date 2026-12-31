@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CREDITS } from "../src/credits";
+import { SATELLITE_EVERYWHERE_ZOOM } from "../src/styles";
 import { StubBucket, call, makeEnv } from "./helpers";
 
 const env = () => makeEnv(new StubBucket());
@@ -17,7 +18,13 @@ function urlsIn(value: unknown, out: string[] = []): string[] {
 }
 
 describe("GET /v1/styles/{name}.json", () => {
-  for (const name of ["light", "dark"]) {
+  // [style, the icon sheet it uses]
+  for (const [name, sprite] of [
+    ["light", "light"],
+    ["dark", "dark"],
+    ["satellite", "dark"],
+    ["terrain", "light"],
+  ] as const) {
     describe(name, () => {
       it("is a MapLibre style that points at our own tiles, glyphs and sprite", async () => {
         const res = await call(`/v1/styles/${name}.json`, env());
@@ -30,7 +37,7 @@ describe("GET /v1/styles/{name}.json", () => {
           url: `${BASE}/v1/tiles.json`,
         });
         expect(style.glyphs).toBe(`${BASE}/v1/fonts/{fontstack}/{range}.pbf`);
-        expect(style.sprite).toBe(`${BASE}/v1/sprites/${name}`);
+        expect(style.sprite).toBe(`${BASE}/v1/sprites/${sprite}`);
         expect(style.layers.length).toBeGreaterThan(10);
       });
 
@@ -51,6 +58,42 @@ describe("GET /v1/styles/{name}.json", () => {
       });
     });
   }
+
+  const style = async (name: string) =>
+    (await (await call(`/v1/styles/${name}.json`, env())).json()) as any;
+
+  it("satellite draws the wide picture under the detailed one, with no fills over them", async () => {
+    const s = await style("satellite");
+    expect(s.sources.satellite_everywhere.maxzoom).toBe(
+      SATELLITE_EVERYWHERE_ZOOM,
+    );
+    const ids = s.layers.map((l: any) => l.id);
+    expect(ids.slice(0, 3)).toEqual([
+      "background",
+      "satellite_everywhere",
+      "satellite",
+    ]);
+    expect(s.layers.some((l: any) => l.type === "fill")).toBe(false);
+    for (const id of ["roads_highway", "boundaries_country", "places_locality"])
+      expect(ids).toContain(id);
+  });
+
+  it("terrain shades the hills below water, roads and names", async () => {
+    const s = await style("terrain");
+    expect(s.sources.terrain).toEqual({
+      type: "raster-dem",
+      url: `${BASE}/v1/sources/terrain/tiles.json`,
+      encoding: "terrarium",
+      tileSize: 512,
+    });
+    const ids = s.layers.map((l: any) => l.id);
+    expect(ids.indexOf("hills")).toBe(ids.indexOf("water") - 1);
+  });
+
+  it("light and dark carry no source but the street map", async () => {
+    for (const name of ["light", "dark"])
+      expect(Object.keys((await style(name)).sources)).toEqual(["protomaps"]);
+  });
 
   it("light and dark differ", async () => {
     const a = await (await call("/v1/styles/light.json", env())).text();

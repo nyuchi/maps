@@ -11,6 +11,7 @@ use maps_core::http::{
 use maps_core::manifest::{Classification, classify};
 use maps_core::originauth::{self, KeyRing, Mode, NonceTable, Verdict};
 use maps_core::pmtiles::{self, Archive, Caches, Header, content_type, tile_encoding};
+use maps_core::sources;
 use maps_core::tilejson::{self, DEFAULT_SOURCE_ID};
 use maps_core::validate::{
     TileRequest, is_name, parse_font_range, parse_font_stack, parse_lang, parse_sprite_file,
@@ -414,19 +415,18 @@ impl App {
     async fn v1(&self, path: &str) -> R<Option<Response>> {
         let segs: Vec<String> = path.split('/').skip(1).map(decode_component).collect();
         let s: Vec<&str> = segs.iter().map(String::as_str).collect();
-        let sources = [DEFAULT_SOURCE_ID];
         Ok(Some(match s.as_slice() {
             ["v1", "tiles.json"] => self.tile_json(DEFAULT_SOURCE_ID).await?,
             ["v1", "tiles", z, x, file] => self.tile(DEFAULT_SOURCE_ID, z, x, file).await?,
             ["v1", "sources", id, "tiles.json"] => {
-                if lookup(&sources, id) {
+                if is_source(id) {
                     self.tile_json(id).await?
                 } else {
                     js::json_error(404, "source_not_found", &[])?
                 }
             }
             ["v1", "sources", id, "tiles", z, x, file] => {
-                if lookup(&sources, id) {
+                if is_source(id) {
                     self.tile(id, z, x, file).await?
                 } else {
                     js::json_error(404, "source_not_found", &[])?
@@ -482,7 +482,13 @@ impl App {
         if id == DEFAULT_SOURCE_ID {
             crate::current::current_archive(&self.env, &self.cfg).await
         } else {
-            self.cfg.archive_from_vars()
+            match sources::find(id).and_then(|s| s.archive) {
+                Some((key, version)) => CurrentArchive {
+                    key: key.to_string(),
+                    version: version.to_string(),
+                },
+                None => self.cfg.archive_from_vars(),
+            }
         }
     }
 
@@ -508,6 +514,7 @@ impl App {
                 ext,
                 vector_layers: layers,
                 regions_on: self.cfg.regions_on(),
+                credit_ids: sources::find(id).and_then(|s| s.credit_ids),
             },
         );
         Ok(json_response(
@@ -1088,8 +1095,8 @@ fn token_matches(given: &str, expected: &str) -> bool {
     a.iter().zip(b.iter()).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
 }
 
-fn lookup(sources: &[&str], id: &str) -> bool {
-    is_name(id) && sources.contains(&id)
+fn is_source(id: &str) -> bool {
+    is_name(id) && sources::find(id).is_some()
 }
 
 /// `/^\/v1\/(sources\/[^/]+\/)?tiles\/[^/]+\/[^/]+\/[^/]+$/`
@@ -1192,9 +1199,10 @@ mod tests {
 
     #[test]
     fn sources_are_looked_up_by_name() {
-        assert!(lookup(&["basemap"], "basemap"));
-        assert!(!lookup(&["basemap"], "places"));
-        assert!(!lookup(&["basemap"], "Basemap"));
-        assert!(!lookup(&["../x"], "../x"));
+        assert!(is_source("basemap"));
+        assert!(is_source("satellite"));
+        assert!(!is_source("places"));
+        assert!(!is_source("Basemap"));
+        assert!(!is_source("../x"));
     }
 }

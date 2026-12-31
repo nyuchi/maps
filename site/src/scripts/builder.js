@@ -41,7 +41,9 @@ function values() {
   const marker = data.get("marker") === "on";
   const room = MAX_MARKERS - (place && marker ? 1 : 0);
   return {
-    style: data.get("style") === "dark" ? "dark" : "light",
+    style: ["dark", "satellite", "terrain"].includes(data.get("style"))
+      ? data.get("style")
+      : "light",
     place,
     marker,
     zoom: num(data.get("zoom"), 0, 22),

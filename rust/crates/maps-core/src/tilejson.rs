@@ -20,6 +20,8 @@ pub struct Params<'a> {
     pub vector_layers: Option<Vec<Value>>,
     /// On-demand regions are on: the default source says "the world".
     pub regions_on: bool,
+    /// Credit ids to show; the default credits when `None`.
+    pub credit_ids: Option<&'a [&'a str]>,
 }
 
 /// The JSON text, exactly as `JSON.stringify` prints it.
@@ -60,7 +62,7 @@ pub fn tilejson(header: &Header, p: &Params<'_>) -> String {
             Value::Array(p.vector_layers.clone().unwrap_or_default()),
         );
     }
-    doc.insert("attribution".into(), attribution_html(None).into());
+    doc.insert("attribution".into(), attribution_html(p.credit_ids).into());
     doc.insert("minzoom".into(), header.min_zoom.into());
     doc.insert("maxzoom".into(), header.max_zoom.into());
     doc.insert(
@@ -124,6 +126,7 @@ mod tests {
                 serde_json::json!({"id":"water","fields":{"kind":"String"},"minzoom":0,"maxzoom":15}),
             ]),
             regions_on: false,
+            credit_ids: None,
         };
         let text = tilejson(&header(), &p);
         assert_eq!(
@@ -140,6 +143,7 @@ mod tests {
             ext: "mvt",
             vector_layers: None,
             regions_on: on,
+            credit_ids: None,
         };
         assert!(
             tilejson(&header(), &mk("basemap", true))
@@ -161,6 +165,7 @@ mod tests {
             ext: "png",
             vector_layers: None,
             regions_on: false,
+            credit_ids: None,
         };
         assert!(!tilejson(&header(), &p).contains("vector_layers"));
         p.ext = "mvt";
