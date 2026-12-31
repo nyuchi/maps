@@ -98,7 +98,7 @@ const TOWNS = [
 
       <Card padding="md" class="grid content-start gap-[14px]">
         <h2 class="text-body font-semibold">Change how it looks</h2>
-        <FormField name="style" label="Style" as="radio-group" value="light" options={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
+        <FormField name="style" label="Style" as="radio-group" value="light" options={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "satellite", label: "Satellite" }, { value: "terrain", label: "Terrain" }]} />
         <FormField name="label" label="Description of the map" value="Map showing where to find us" maxlength={100} hint="Read out by screen readers and used as the frame's title." />
         <FormField name="zoom" label="Zoom" type="number" min="0" max="22" step="0.5" value={String(START.zoom)} hint="0 is the whole world, 14 is a street." />
         <FormField name="height" label="Height in pixels" type="number" min="120" max="2000" step="10" value="400" />

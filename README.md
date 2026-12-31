@@ -18,7 +18,7 @@ is enabled there, so every deploy of `main` serves it.
 ## The map
 
 `GET /` is a map for people: all of Africa (with Madagascar and the nearby islands) and
-South East Asia, in a light and a dark style. It follows the system colour scheme, remembers a
+South East Asia, in a light, a dark, a satellite and a terrain style. It follows the system colour scheme, remembers a
 manual choice in `localStorage` (no cookies), and has zoom, rotate, locate-me
 and scale controls. The credits shown on it come from the TileJSON, never from
 the page. It is mobile-first and keyboard accessible, and follows the Bundu
@@ -39,7 +39,7 @@ join first.
 ```js
 new maplibregl.Map({
   container: "map",
-  style: "https://maps.nyuchi.com/v1/styles/light.json", // or dark.json
+  style: "https://maps.nyuchi.com/v1/styles/light.json", // or dark, satellite, terrain
 });
 ```
 
@@ -90,8 +90,8 @@ These are the routes the first slice serves today. The contract that will replac
 | `GET /openapi.json`                                                           | The OpenAPI 3.1 contract ([`openapi/`](openapi/))                            |
 | `GET /v1/tiles.json`                                                          | TileJSON 3.0.0 for the archive, with the credits                             |
 | `GET /v1/tiles/{z}/{x}/{y}.mvt`                                               | One tile (the extension follows the archive's tile type)                     |
-| `GET /v1/sources/{id}/tiles.json`, `.../tiles/{z}/{x}/{y}.{ext}`              | Any further registered tile source (none ships yet; see architecture)        |
-| `GET /v1/styles/{light,dark}.json`                                            | MapLibre styles that reference only our tiles, fonts, icons                  |
+| `GET /v1/sources/{id}/tiles.json`, `.../tiles/{z}/{x}/{y}.{ext}`              | The other tile sources: `satellite` (WebP pictures), `terrain` (elevation)   |
+| `GET /v1/styles/{light,dark,satellite,terrain}.json`                          | MapLibre styles that reference only our tiles, fonts, icons                  |
 | `GET /v1/fonts/{stack}/{range}.pbf`                                           | Glyph PBFs from the bucket                                                   |
 | `GET /v1/sprites/{name}[@2x].{json,png}`                                      | Sprite index and sheets from the bucket                                      |
 
@@ -249,6 +249,9 @@ threads) and the five lint checks. Releases follow the same convention as
   shown (the TileJSON carries it). Protomaps' own downloads name only that
   attribution. Confirm the classification of the tile archive itself with
   counsel before publishing it for download.
+- **Satellite and terrain**: ESA WorldCover Sentinel-2 composites (CC BY 4.0)
+  and Copernicus DEM GLO-30 (free licence with a set notice). Each source's
+  TileJSON carries the credit to show; see [NOTICE](NOTICE).
 - **Third-party styles, fonts and sprites** keep their upstream licences, listed
   in [NOTICE](NOTICE).
 

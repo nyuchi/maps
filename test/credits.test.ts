@@ -18,7 +18,7 @@ describe("credits", () => {
   it("renders each credit exactly once in the HTML and the text", () => {
     const html = attributionHtml();
     const text = attributionText();
-    for (const c of CREDITS) {
+    for (const c of CREDITS.filter((c) => !c.bySource)) {
       expect(html.split(c.text).length - 1, c.text).toBe(1);
       expect(text.split(c.text).length - 1, c.text).toBe(1);
     }

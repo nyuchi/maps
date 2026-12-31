@@ -255,9 +255,13 @@ the map with it.
 ## Tile sources
 
 A source is one PMTiles archive in the bucket, registered in `src/sources.ts`
-(`SOURCES`). Today there is one, `basemap`, at the short URLs
+(`SOURCES`). There are three. `basemap` is the street map, at the short URLs
 (`/v1/tiles.json`, `/v1/tiles/{z}/{x}/{y}.mvt`) and also at
-`/v1/sources/basemap/...`. Any further source is served at
+`/v1/sources/basemap/...`. `satellite` (WebP pictures) and `terrain` (elevation,
+WebP in Terrarium encoding) are built from open data by hand
+([raster-sources.md](raster-sources.md)); they have no pointer object, so the
+registry names their archive and its version, and a new build is a new entry
+there. Every source but the first is served only at
 `/v1/sources/{id}/tiles.json` and `/v1/sources/{id}/tiles/{z}/{x}/{y}.{ext}`
 by the same handlers: same validation, caching, ETag, CORS and rate limit.
 Each source has its own object key, its own TileJSON (with its own credit ids,
@@ -267,9 +271,8 @@ directory cache entries.
 This is how a Kweli places overlay would arrive later: a second archive
 (`tiles/kweli-places.pmtiles`), one entry in `SOURCES`, one var for its key, and
 a style layer that adds it as a second vector source. That overlay is not built
-here, and the registry ships with the base map only. `createApp(sources)` takes
-the registry as a parameter, which is how the tests exercise a second source
-without registering one.
+here. `createApp(sources)` takes the registry as a parameter, which is how the
+tests exercise a source without registering it.
 
 The tile routes and TileJSON described here are the first slice's. The contract
 that replaces them (OGC API - Tiles as the canonical description, TileJSON
@@ -279,8 +282,10 @@ derived from it, PMTiles as storage only) is
 ## Styles, fonts, sprites and credits
 
 - **Styles** (`src/styles.ts`) are generated from `@protomaps/basemaps` layers,
-  flavors `light` and `dark`. The vector source carries a `url` to our TileJSON
-  and nothing else; `glyphs` and `sprite` point at our own `/v1/fonts` and
+  flavors `light` and `dark`. `satellite` is the picture with thin roads,
+  borders and white names from the dark style over it; `terrain` is the light
+  style with a `hillshade` layer under the water. Each source carries a `url` to
+  our TileJSON and nothing that TileJSON already says; `glyphs` and `sprite` point at our own `/v1/fonts` and
   `/v1/sprites`. No third-party host appears in a style (a test enforces it).
   Each style is built once per (name, base URL, language) and memoised.
   Restyling with Mzizi tokens means replacing the flavor objects, not the
@@ -461,7 +466,8 @@ build, so the map is at most about a week behind OpenStreetMap.
 ## Out of scope
 
 The Tomorrow.io overlay Worker `mukoko-weather-tiles` is a weather product and
-stays where it is. Satellite basemaps are not provided here.
+stays where it is. Live or daily satellite pictures, and pictures sharper than
+10 m, are not provided here.
 
 ## Not verified yet
 

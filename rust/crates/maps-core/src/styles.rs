@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 /// Style names this service publishes.
-pub const STYLE_NAMES: [&str; 2] = ["light", "dark"];
+pub const STYLE_NAMES: [&str; 4] = ["light", "dark", "satellite", "terrain"];
 
 macro_rules! template {
     ($style:literal, $class:literal) => {
@@ -42,6 +42,8 @@ static TEMPLATES: LazyLock<HashMap<(&'static str, &'static str), &'static str>> 
         class_templates!("light")
             .into_iter()
             .chain(class_templates!("dark"))
+            .chain(class_templates!("satellite"))
+            .chain(class_templates!("terrain"))
             .collect()
     });
 
@@ -102,6 +104,19 @@ mod tests {
         assert_eq!(v["sprite"], "https://maps.nyuchi.com/v1/sprites/light");
         assert!(s.contains("name:sn\""));
         assert!(!s.contains("@@"));
+    }
+
+    #[test]
+    fn the_new_styles_read_their_sources() {
+        for (name, kind) in [("satellite", "raster"), ("terrain", "raster-dem")] {
+            let s = style_json(name, "https://maps.nyuchi.com", "sn").unwrap();
+            let v: serde_json::Value = serde_json::from_str(&s).unwrap();
+            assert_eq!(v["sources"][name]["type"], kind);
+            assert_eq!(
+                v["sources"][name]["url"],
+                format!("https://maps.nyuchi.com/v1/sources/{name}/tiles.json")
+            );
+        }
     }
 
     #[test]

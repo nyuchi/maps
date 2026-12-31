@@ -18,6 +18,10 @@ const rows = [
   ["XYZ tile", "Vector tiles, gzip", "/tiles/{z}/{x}/{y}.mvt", "MVT"],
   ["Light style", "A MapLibre style", "/styles/light.json", "Style"],
   ["Dark style", "A MapLibre style", "/styles/dark.json", "Style"],
+  ["Satellite style", "A 2021 picture under roads and names", "/styles/satellite.json", "Style"],
+  ["Terrain style", "The light map with the hills shaded", "/styles/terrain.json", "Style"],
+  ["Satellite tiles", "Pictures, 256 px", "/sources/satellite/tiles/{z}/{x}/{y}.webp", "WebP"],
+  ["Terrain tiles", "Elevation in Terrarium encoding, 512 px", "/sources/terrain/tiles/{z}/{x}/{y}.webp", "WebP"],
   ["Glyphs", "Font stacks, 256-glyph ranges", "/fonts/{stack}/{range}.pbf", "PBF"],
   ["Sprites", "Icon sheet and index, with @2x", "/sprites/{name}[@2x].{json,png}", "Sprite"],
 ].map(([name, sub, path, kind]) => ({
@@ -30,7 +34,8 @@ const rows = [
 const origin = [
   ["TileJSON", "/v1/tiles.json"],
   ["XYZ tile", "/v1/tiles/{z}/{x}/{y}.mvt"],
-  ["Styles", "/v1/styles/{light,dark}.json"],
+  ["Styles", "/v1/styles/{light,dark,satellite,terrain}.json"],
+  ["Satellite and terrain", "/v1/sources/{satellite,terrain}/tiles.json"],
   ["Glyphs", "/v1/fonts/{stack}/{range}.pbf"],
   ["Sprites", "/v1/sprites/{name}[@2x].{json,png}"],
   ["Health", "/health"],

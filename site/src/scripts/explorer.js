@@ -15,6 +15,7 @@ import {
   renderCredits,
   tileExtension,
 } from "./tilejson.js";
+import { CANNOT_DRAW, canDraw } from "./can-draw.js";
 
 // Where the map opens: from Dakar in the west to the eastern edge of Indonesia,
 // Cape Agulhas to Bizerte, so both areas the archive covers are in view. The
@@ -37,8 +38,14 @@ const currentTheme = () =>
 // as /v1/styles accepts); anything else is ignored.
 const langParam = new URLSearchParams(location.search).get("lang");
 const lang = langParam && /^[a-z]{2,3}$/.test(langParam) ? langParam : null;
+
+// ?style=satellite or ?style=terrain opens on that map type; anything else is
+// the street map, which follows the theme.
+const TYPES = ["satellite", "terrain"];
+const asked = new URLSearchParams(location.search).get("style");
+let mapType = TYPES.includes(asked) ? asked : "streets";
 const styleUrl = (theme) =>
-  `/v1/styles/${theme}.json${lang ? `?lang=${lang}` : ""}`;
+  `/v1/styles/${mapType === "streets" ? theme : mapType}.json${lang ? `?lang=${lang}` : ""}`;
 
 const status = document.getElementById("status");
 const statusText = document.getElementById("status-text");
@@ -51,6 +58,12 @@ let loaded = false;
 function showStatus(message) {
   statusText.textContent = message;
   status.hidden = false;
+}
+
+if (!canDraw()) {
+  // Trying again cannot help, so no button.
+  retry.hidden = true;
+  showStatus(CANNOT_DRAW);
 }
 
 const map = new MapLibreMap({
@@ -115,7 +128,21 @@ window.addEventListener("themechange", () => {
   const next = currentTheme();
   if (next === theme) return;
   theme = next;
+  if (mapType === "streets") map.setStyle(styleUrl(theme));
+});
+
+// The map type, kept in the address so that a copied link opens the same map.
+const typeField = document.getElementById("map-type");
+for (const input of typeField.querySelectorAll("input"))
+  input.checked = input.value === mapType;
+typeField.addEventListener("change", (event) => {
+  mapType = event.target.value;
+  const url = new URL(location.href);
+  if (mapType === "streets") url.searchParams.delete("style");
+  else url.searchParams.set("style", mapType);
+  history.replaceState(history.state, "", url);
   map.setStyle(styleUrl(theme));
+  updateViewUrl();
 });
 
 function updateReadout() {

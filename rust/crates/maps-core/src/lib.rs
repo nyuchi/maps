@@ -20,6 +20,7 @@ pub mod ledger;
 pub mod manifest;
 pub mod originauth;
 pub mod pmtiles;
+pub mod sources;
 pub mod styles;
 pub mod tilejson;
 pub mod validate;

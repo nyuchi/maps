@@ -26,6 +26,22 @@ Protomaps basemap builds (the PMTiles planet and regional extracts)
   Produced Work), so no Protomaps credit is listed. Re-check before release;
   if the terms change add it to src/credits.ts (see the TODO there).
 
+ESA WorldCover Sentinel-2 RGBNIR yearly composite, 2021 (the satellite source)
+  (c) ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data
+  (2021) processed by ESA WorldCover consortium
+  Licence: CC BY 4.0. https://esa-worldcover.org
+  Changes: toned to 8-bit colour, reprojected and cut into WebP tiles.
+
+Copernicus DEM GLO-30 (the terrain source)
+  Produced using Copernicus WorldDEM-30 (c) DLR e.V. 2010-2014 and (c) Airbus
+  Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European
+  Union and ESA; all rights reserved.
+  Free licence for any use, with the notice above.
+  https://registry.opendata.aws/copernicus-dem/
+  Changes: reprojected, rounded and encoded as Terrarium WebP tiles. The
+  organisations in charge of the Copernicus programme accept no liability for
+  any use of the Copernicus WorldDEM-30.
+
 ------------------------------------------------------------------------
 Runtime dependencies (bundled into the Worker)
 ------------------------------------------------------------------------

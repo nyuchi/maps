@@ -1,6 +1,7 @@
 import type { Context, Hono } from "hono";
 import { jsonError, responseInit } from "./http";
 import { parseLang } from "./validate";
+import { STYLE_NAMES } from "./styles";
 import type { AppEnv } from "./types";
 
 /**
@@ -100,7 +101,7 @@ type Ctx = Context<AppEnv>;
  * map was drawn later than with no header at all.
  */
 export function mapPreloads(style: string | null, lang: string | null): string {
-  const only = style === "light" || style === "dark" ? style : null;
+  const only = style && STYLE_NAMES.includes(style) ? style : null;
   const validLang = lang ? parseLang(lang) : null;
   const query = validLang ? `?lang=${validLang}` : "";
   const preload = (href: string, media = "") =>

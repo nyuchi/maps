@@ -1,5 +1,6 @@
 //! Headers and policies of the static dashboard (mirrors `src/web.ts`).
 
+use crate::styles::STYLE_NAMES;
 use crate::validate::parse_lang;
 use regex_lite::Regex;
 use std::sync::LazyLock;
@@ -74,16 +75,13 @@ pub fn asset_varies(path: &str) -> bool {
 /// `src/web.ts`).
 #[must_use]
 pub fn map_preloads(style: Option<&str>, lang: Option<&str>) -> String {
-    let only = style.filter(|s| matches!(*s, "light" | "dark"));
+    let only = STYLE_NAMES.into_iter().find(|n| Some(*n) == style);
     let query = lang
         .filter(|l| !l.is_empty())
         .and_then(|l| parse_lang(Some(l)))
         .map_or_else(String::new, |l| format!("?lang={l}"));
     let mut links = vec!["</v1/tiles.json>; rel=preload; as=fetch; crossorigin".to_string()];
-    for name in ["light", "dark"] {
-        if only.is_some_and(|o| o != name) {
-            continue;
-        }
+    for name in only.map_or(vec!["light", "dark"], |o| vec![o]) {
         let media = if only.is_some() {
             String::new()
         } else {
