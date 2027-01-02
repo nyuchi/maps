@@ -105,6 +105,57 @@
   }
 }
 
+/* "Show where I am" and the compass, grouped in one pill (map-buttons.js). The
+   icons are masks, so they take the text colour in both themes. TODO(mzizi): the
+   compass is Mzizi's glyph turned to face north, with its north half filled; the
+   location glyph is not in Mzizi's set yet. */
+.maps-find {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-control-between);
+  border-radius: 9999px;
+  background: var(--surface);
+  box-shadow: var(--maps-elev-2);
+}
+.maps-frame .maps-find .maplibregl-ctrl {
+  float: none;
+  margin: 0;
+}
+.maps-frame .maps-find .maplibregl-ctrl-group button {
+  background-color: transparent;
+  box-shadow: none;
+}
+.maps-frame .maps-find .maplibregl-ctrl-group button:hover:not(:disabled) {
+  background-color: var(--muted);
+}
+.maps-frame .maps-find .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+  background: var(--text);
+  filter: none;
+  mask: center / 24px no-repeat;
+}
+.maps-frame
+  .maps-find
+  .maplibregl-ctrl-group
+  button.maplibregl-ctrl-geolocate
+  .maplibregl-ctrl-icon {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 18.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3'/%3E%3Ccircle cx='12' cy='12' r='2.5' fill='black' stroke='none'/%3E%3C/svg%3E");
+}
+.maps-frame
+  .maps-find
+  .maplibregl-ctrl-group
+  button.maplibregl-ctrl-compass
+  .maplibregl-ctrl-icon {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z'/%3E%3Cpath stroke-width='1.25' d='M12 5.8l3 6.2-3 6.2-3-6.2z'/%3E%3Cpath stroke-width='1.25' d='M12 5.8l3 6.2H9z' fill='black'/%3E%3C/svg%3E");
+}
+.maps-frame .maps-find button:disabled .maplibregl-ctrl-icon {
+  opacity: 0.4;
+}
+@media (forced-colors: active) {
+  .maps-frame .maps-find .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+    background: ButtonText;
+  }
+}
+
 /* The scale is text only: no box, no fill, just the line and its label,
    outlined in the surface colour so it reads on any map colour. */
 .maps-frame .maplibregl-ctrl-bottom-left {
