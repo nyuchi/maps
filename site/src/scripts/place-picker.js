@@ -4,15 +4,12 @@
 //
 // - Cooperative gestures: one finger scrolls the page and two move the map (Ctrl
 //   and the wheel on a desktop), so the map never traps a phone. A tap, and a
-//   drag that starts on the marker, still take one finger.
+//   drag that starts on the marker, still take one finger. Two fingers (the right
+//   mouse button on a desktop) also turn the map, and the compass turns it back.
 // - Keyboard: the arrow keys move the map and Enter marks its middle. The marker
 //   takes focus too, and there the arrow keys move the marker (MapLibre's own).
-import {
-  GeolocateControl,
-  Map as MapLibreMap,
-  Marker,
-  NavigationControl,
-} from "maplibre-gl";
+import { Map as MapLibreMap, Marker, NavigationControl } from "maplibre-gl";
+import { FIND_LOCALE, findButtons } from "./map-buttons.js";
 import { EXACT_ZOOM } from "./snippet.js";
 
 /** Where the map opens, whatever the shape of the screen. */
@@ -48,16 +45,14 @@ export function createPicker(container, { onPlace, onLocate, onFail }) {
     bounds: ZIMBABWE,
     fitBoundsOptions: { padding: 14 },
     maxPitch: 0,
-    dragRotate: false,
     cooperativeGestures: true,
     attributionControl: { compact: true },
     locale: {
+      ...FIND_LOCALE,
       "Map.Title": "Map for marking your place",
       "Marker.Title": "Your place. Use the arrow keys to move this marker.",
     },
   });
-  map.touchZoomRotate.disableRotation();
-  map.keyboard.disableRotation();
 
   // The credits start closed behind the (i), as on the Explorer.
   const closeCredits = () => {
@@ -69,14 +64,10 @@ export function createPicker(container, { onPlace, onLocate, onFail }) {
   map.once("idle", closeCredits);
 
   map.addControl(new NavigationControl({ showCompass: false }), "top-right");
-  // The browser asks first, and only when this is pressed. It moves the map and
-  // no more: the position is not put in the form, the code or any address.
-  const locate = new GeolocateControl({
-    positionOptions: { enableHighAccuracy: true },
-    fitBoundsOptions: { maxZoom: 17 },
-    showAccuracyCircle: false,
-  });
-  map.addControl(locate, "top-right");
+  // "Show where I am" moves the map and no more: the position is not put in the
+  // form, the code or any address.
+  const { control, locate } = findButtons(17);
+  map.addControl(control, "top-right");
   locate.on("geolocate", () => onLocate(true));
   locate.on("error", () => onLocate(false));
 

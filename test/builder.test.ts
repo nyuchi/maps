@@ -2,6 +2,8 @@ import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import builderJs from "../site/src/scripts/builder.js?raw";
 import embedJs from "../site/src/scripts/embed.js?raw";
+import explorerJs from "../site/src/scripts/explorer.js?raw";
+import buttonsJs from "../site/src/scripts/map-buttons.js?raw";
 import pickerJs from "../site/src/scripts/place-picker.js?raw";
 // @ts-expect-error plain JavaScript, the page's own module: no types.
 import * as snippet from "../site/src/scripts/snippet.js";
@@ -143,8 +145,18 @@ describe("the map for marking a place", () => {
     // The preview's address goes to the service, so "Find my location" may only
     // move the map. Its handler is told that it worked, not where.
     expect(pickerJs).toContain('locate.on("geolocate", () => onLocate(true))');
-    for (const source of [pickerJs, builderJs])
+    for (const source of [pickerJs, builderJs, buttonsJs])
       expect(source).not.toMatch(/navigator\.geolocation|coords/);
+  });
+
+  it("groups the location button and the compass, as on the Explorer", () => {
+    for (const source of [pickerJs, explorerJs]) {
+      expect(source).toContain("import { FIND_LOCALE, findButtons }");
+      expect(source).toMatch(/findButtons\(\d+\)/);
+      // A compass says nothing on a map that cannot be turned.
+      expect(source).not.toMatch(/disableRotation|dragRotate:\s*false/);
+    }
+    expect(buttonsJs).toMatch(/pill\.append\(locate\.onAdd\(map\), compass/);
   });
 
   it("keeps the boxes, a button and instructions for people who do not tap", async () => {
