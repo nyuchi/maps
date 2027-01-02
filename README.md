@@ -88,6 +88,7 @@ These are the routes the first slice serves today. The contract that will replac
 | `GET /embed/`                                                                 | The embeddable map, which any site may frame                                 |
 | `GET /health`                                                                 | Liveness, answered at the edge                                               |
 | `GET /openapi.json`                                                           | The OpenAPI 3.1 contract ([`openapi/`](openapi/))                            |
+| `GET /coverage.json`                                                          | What is stored in full and the date of its data, for the Coverage card       |
 | `GET /v1/tiles.json`                                                          | TileJSON 3.0.0 for the archive, with the credits                             |
 | `GET /v1/tiles/{z}/{x}/{y}.mvt`                                               | One tile (the extension follows the archive's tile type)                     |
 | `GET /v1/sources/{id}/tiles.json`, `.../tiles/{z}/{x}/{y}.{ext}`              | The other tile sources: `satellite` (WebP pictures), `terrain` (elevation)   |

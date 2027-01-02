@@ -70,6 +70,12 @@ pub async fn current_archive(env: &Env, cfg: &Config) -> CurrentArchive {
     }
 }
 
+/// The build the live archive was cut from, when the pointer states one.
+pub async fn current_build(env: &Env, cfg: &Config) -> Option<String> {
+    current_archive(env, cfg).await;
+    POINTER.with(|h| h.borrow().as_ref()?.pointer.as_ref()?.build.clone())
+}
+
 async fn read_pointer(env: &Env, cfg: &Config) -> Result<Option<Pointer>, String> {
     let bucket = env.bucket("MAPS_BUCKET").map_err(|e| e.to_string())?;
     let object = bucket

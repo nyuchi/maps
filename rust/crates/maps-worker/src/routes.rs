@@ -4,9 +4,11 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use maps_core::cors;
+use maps_core::coverage::coverage;
 use maps_core::current::CurrentArchive;
 use maps_core::http::{
-    CACHE_ASSET, CACHE_EMPTY, CACHE_MISS, CACHE_TILE, NO_STORE, base_url, error_body, etag_matches,
+    CACHE_ASSET, CACHE_COVERAGE, CACHE_EMPTY, CACHE_MISS, CACHE_TILE, NO_STORE, base_url,
+    error_body, etag_matches,
 };
 use maps_core::manifest::{Classification, classify};
 use maps_core::originauth::{self, KeyRing, Mode, NonceTable, Verdict};
@@ -334,6 +336,19 @@ impl App {
                     return Ok(json_response(
                         OPENAPI_JSON.to_string(),
                         CACHE_ASSET,
+                        self.header("If-None-Match").as_deref(),
+                    )?);
+                }
+                "/coverage.json" => {
+                    let build = crate::current::current_build(&self.env, &self.cfg).await;
+                    let loaded = if self.cfg.regions_on() {
+                        Some(regions::load_manifest(&self.env, &self.cfg).await)
+                    } else {
+                        None
+                    };
+                    return Ok(json_response(
+                        coverage(build.as_deref(), loaded.as_ref().map(|l| &l.manifest)),
+                        CACHE_COVERAGE,
                         self.header("If-None-Match").as_deref(),
                     )?);
                 }

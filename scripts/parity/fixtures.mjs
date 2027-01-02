@@ -151,6 +151,15 @@ const files = {
   }),
 };
 
+// The pointer the weekly refresh writes, naming the same archive.
+files["tiles/current.json"] = Buffer.from(
+  JSON.stringify({
+    key: "tiles/nyuchi-maps.pmtiles",
+    version: "b20261227-parity",
+    build: "20261227",
+  }),
+);
+
 // The satellite source: stored WebP, no tile compression.
 files["tiles/satellite/2021-1.pmtiles"] = build(
   [

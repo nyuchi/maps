@@ -11,6 +11,8 @@ pub const CACHE_EMPTY: &str = "public, max-age=3600, s-maxage=86400";
 pub const CACHE_MISS: &str = "public, max-age=300, s-maxage=3600";
 /// Styles, TileJSON, sprites, fonts: change on our releases only.
 pub const CACHE_ASSET: &str = "public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400";
+/// What is stored: an area can be added or refreshed at any time.
+pub const CACHE_COVERAGE: &str = "public, max-age=300";
 /// Never stored.
 pub const NO_STORE: &str = "no-store";
 

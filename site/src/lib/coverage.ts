@@ -1,7 +1,7 @@
 // The areas the archive is built to cover, from scripts/extract-regions.geojson
 // (the file the extract is cut with), read at build time. Nothing is typed in
 // by hand: change the file and the dashboard follows.
-import { HEIGHT, WIDTH, mercator, place } from "./coverage-view.js";
+import { mercator, place } from "./coverage-view.js";
 import regionsText from "../../../scripts/extract-regions.geojson?raw";
 
 interface Feature {
@@ -49,9 +49,6 @@ export const OUTLINE = AREAS.map(
       })
       .join("") + "Z",
 ).join("");
-
-/** Everything the drawing shows outside the outlines (an even-odd path). */
-export const OUTSIDE = `M0 0H${WIDTH}V${HEIGHT}H0Z${OUTLINE}`;
 
 export function formatBounds([w, s, e, n]: Area["bounds"]): string {
   const f = (v: number) => String(Math.round(v * 100) / 100);

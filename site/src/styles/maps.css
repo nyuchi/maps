@@ -414,12 +414,14 @@ html:not([data-js]) .maps-copy {
 .maps-coverage .faded {
   fill: var(--card);
   fill-opacity: 0.55;
-  fill-rule: evenodd;
 }
 .maps-coverage .edge {
   fill: none;
   stroke: var(--primary);
   stroke-width: 1.5;
+}
+.maps-coverage .edge,
+.maps-coverage .edge rect {
   vector-effect: non-scaling-stroke;
 }
 

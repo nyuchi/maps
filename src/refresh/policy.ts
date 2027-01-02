@@ -154,6 +154,31 @@ export function sampleTiles(
   return out;
 }
 
+/** z0, the z6 cell itself, and two deeper zooms at five places in it. */
+export function cellSamples(
+  cell: string,
+  [w, s, e, n]: readonly [number, number, number, number],
+  maxZoom: number,
+): Sample[] {
+  const out: Sample[] = [{ name: "world", z: 0, x: 0, y: 0 }];
+  const at = (fx: number, fy: number): [number, number] => [
+    w + (e - w) * fx,
+    s + (n - s) * fy,
+  ];
+  out.push({ name: `cell ${cell}`, ...tileOf(...at(0.5, 0.5), 6) });
+  for (const [name, fx, fy] of [
+    ["middle", 0.5, 0.5],
+    ["south west", 0.25, 0.25],
+    ["south east", 0.75, 0.25],
+    ["north west", 0.25, 0.75],
+    ["north east", 0.75, 0.75],
+  ] as const) {
+    for (const z of [10, maxZoom])
+      out.push({ name: `${name} of ${cell}`, ...tileOf(...at(fx, fy), z) });
+  }
+  return out;
+}
+
 export interface CheckInput {
   header: Header;
   bytes: number;

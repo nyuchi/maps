@@ -354,11 +354,11 @@ variables from Coolify. The container is non-root.
   ([`docs/tiles-refresh.md`](tiles-refresh.md), "By hand"), which needs no
   token. `POST rearm` and the builder CLI (`maps-region-builder rearm 6/50/31`)
   still do the same while the old builder is kept.
-- Refreshing a region to a newer build is not automatic. It is the same
-  `claim` flow with `refresh` requested by the owner; the new object key
-  carries the new build date and the manifest swap retires the old one's cache
-  entries. Old region objects are removed by a separate, manual, listed step
-  (never by the builder without being asked).
+- Stored regions are refreshed by the tiles Workflow after the weekly refresh
+  of the main archive ([`docs/tiles-refresh.md`](tiles-refresh.md), "Refreshing
+  stored regions"): its own claim, checks and switch-back per region, and the
+  replaced file is deleted 14 days later. The builder's `claim` never hands out
+  a stored region.
 
 ## 9. Observability
 

@@ -10,7 +10,7 @@ import StateMessage from "@bundu/ui/app/StateMessage.astro";
 import Icon from "@bundu/ui/Icon.astro";
 import Shell from "../layouts/Shell.astro";
 import { CONSOLE_KEYS_URL, MAPS_API_BASE, MAPS_API_ENABLED } from "../config";
-import { AREAS, OUTLINE, OUTSIDE, formatBounds } from "../lib/coverage";
+import { AREAS, OUTLINE, formatBounds } from "../lib/coverage";
 import { HEIGHT, WIDTH } from "../lib/coverage-view.js";
 import mapLight from "../assets/coverage-light.svg?url";
 import mapDark from "../assets/coverage-dark.svg?url";
@@ -18,6 +18,8 @@ import mapDark from "../assets/coverage-dark.svg?url";
 // The areas mapped in detail, not the TileJSON bounds: those are the whole
 // world, which the archive only holds to zoom 5.
 const detailed = AREAS.map((a) => a.name).join(" and ");
+// A little over the drawing, so that no edge of it shows unfaded.
+const wide = { x: -10, y: -10, width: WIDTH + 20, height: HEIGHT + 20 };
 const missing = [
   ["The Maps API at api.nyuchi.com", "Not enabled yet"],
   ["Developer keys for Maps", "Not issued yet"],
@@ -49,41 +51,52 @@ const missing = [
     <StatTile label="Service" value="Checking…" note="Asking /health" />
     <StatTile label="Zoom levels" value="Checking…" note="Reading the TileJSON" />
     <StatTile label="Tile format" value="Checking…" note="Reading the TileJSON" />
-    <StatTile label="Mapped in detail" value={detailed} note="Up to street level. The rest of the world stops at zoom 5" />
+    <StatTile label="Mapped in detail" value={detailed} note="Up to street level, like the smaller areas under Coverage. The rest stops at zoom 5" />
   </StatTiles>
 
   <div class="grid gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
     <Card padding="md" class="grid content-start gap-[14px]">
       <div>
         <h2 class="text-body font-semibold">Coverage</h2>
-        <p class="mt-1 text-body-sm text-muted-foreground">The outlined areas are stored in full, down to streets and buildings. Everywhere else the map shows coasts, countries and large cities.</p>
+        <p class="mt-1 text-body-sm text-muted-foreground">The outlined areas are stored in full, down to streets and buildings, and their map data is renewed every week. The small squares are places added because someone needed a map there. Everywhere else the map shows coasts, countries and large cities.</p>
       </div>
       <figure class="grid gap-2">
         <div class="maps-coverage">
           <img class="light" src={mapLight} width={WIDTH} height={HEIGHT} alt="" loading="lazy" decoding="async" />
           <img class="dark" src={mapDark} width={WIDTH} height={HEIGHT} alt="" loading="lazy" decoding="async" />
-          <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={`Map with the stored areas outlined: ${AREAS.map((a) => a.name).join(" and ")}.`}>
-            <path class="faded" d={OUTSIDE} />
+          <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="none" role="img" aria-label={`Map with the stored areas outlined: ${AREAS.map((a) => a.name).join(" and ")}.`}>
+            {/* Everything but the stored areas is faded. A mask, so that areas may overlap. */}
+            <mask id="coverage-rest">
+              <rect {...wide} fill="white" />
+              <path d={OUTLINE} fill="black" />
+              <g data-coverage="stored" fill="black"></g>
+            </mask>
+            <rect class="faded" {...wide} mask="url(#coverage-rest)" />
             <path class="edge" d={OUTLINE} />
+            <g class="edge" data-coverage="edges"></g>
           </svg>
         </div>
         <figcaption><ul role="list" data-fact="credits" class="flex flex-wrap justify-end gap-x-4 text-caption text-muted-foreground"><li>Loading…</li></ul></figcaption>
       </figure>
       <table class="w-full border-collapse text-body-sm">
-        <caption class="sr-only">Stored areas and their bounds, west and south to east and north, in degrees</caption>
+        <caption class="sr-only">Stored areas, their bounds (west and south to east and north, in degrees) and the date of their map data</caption>
         <thead>
           <tr class="text-caption text-muted-foreground">
             <th scope="col" class="py-1 pr-4 text-start font-medium">Area</th>
-            <th scope="col" class="py-1 text-start font-medium">Bounds</th>
+            <th scope="col" class="py-1 text-end font-medium">Map data from</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-border">
           {AREAS.map((a) => (
             <tr>
-              <th scope="row" class="py-2 pr-4 text-start font-medium">{a.name}</th>
-              <td class="py-2 font-mono text-caption">{formatBounds(a.bounds)}</td>
+              <th scope="row" class="py-2 pr-4 text-start font-medium">{a.name}<span class="block font-mono text-caption font-normal text-muted-foreground">{formatBounds(a.bounds)}</span></th>
+              <td class="py-2 text-end" data-coverage="main-date">Checking…</td>
             </tr>
           ))}
+          <tr data-coverage="added" hidden>
+            <th scope="row" class="py-2 pr-4 text-start font-medium"></th>
+            <td class="py-2 text-end"></td>
+          </tr>
         </tbody>
       </table>
     </Card>

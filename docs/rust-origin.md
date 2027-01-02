@@ -70,7 +70,10 @@ therefore:
 
 The Rust ledger (`LEDGER_BACKEND=local`, `wrangler.local.jsonc`) is complete and is
 what the parity run exercises; moving the ledger to it later needs the builder's
-token and a plan for the pending cells (a separate, owner-approved step).
+token and a plan for the pending cells (a separate, owner-approved step). It has
+no counterpart of the TypeScript ledger's refresh of stored regions, which only
+the tiles Workflow calls; the Workflow moves together with the ledger or not at
+all.
 
 ## Rollout and rollback
 

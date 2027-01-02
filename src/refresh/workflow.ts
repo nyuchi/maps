@@ -7,10 +7,11 @@ import { NonRetryableError } from "cloudflare:workflows";
 import regionsText from "../../scripts/extract-regions.geojson";
 import { DEFAULT_TILES_KEY, openArchiveUncached } from "../archive";
 import { fromVars, pointerKey } from "../current";
-import { logEvent } from "../regions/config";
+import { logEvent, manifestKey } from "../regions/config";
 import { ledgerStub } from "../regions/demand";
 import type { CompleteResult } from "../regions/ledger";
 import { cellBbox, parseCell } from "../regions/grid";
+import { parseManifest } from "../regions/manifest";
 import { RearmRefused, cellToRearm, rearmCell } from "../regions/rearm";
 import { STORAGE_ORIGIN, preloadPath } from "../storage/protocol";
 import type { Env } from "../types";
@@ -25,6 +26,7 @@ import {
   TMP_PREFIX,
   WORLD_ZOOM,
   buildUrl,
+  cellSamples,
   checkArchive,
   nextPointer,
   pickBuild,
@@ -32,6 +34,7 @@ import {
   sampleTiles,
   servesArchive,
   type PointerDoc,
+  type Sample,
 } from "./policy";
 import {
   PointerChanged,
@@ -39,6 +42,7 @@ import {
   r2Pointer,
   type PointerStore,
 } from "./publish";
+import { refreshRegion, removeReplaced } from "./regions";
 import { ExtractRefused, runExtract, type StepRunner } from "./run";
 
 /**
@@ -50,7 +54,9 @@ import { ExtractRefused, runExtract, type StepRunner } from "./run";
  *   on any failure.
  * - "regions" (when demand queues a cell, and every 30 minutes as a
  *   backstop): build the queued z6 cells the same way and publish each
- *   through the demand ledger, which writes tiles/regions.json.
+ *   through the demand ledger, which writes tiles/regions.json. Then bring
+ *   stored cells that are older than the main archive up to a new build, one
+ *   at a time, each checked and switched back on its own (./regions.ts).
  *
  * Also "dry-run" (cut one small area to a temporary object, compare every
  * sample with the build, delete it, switch nothing), "rollback" (point back
@@ -226,12 +232,7 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
   }
 
   /** Compare sample tiles of `key` with the build; also opens it with the serving reader. */
-  private async samples(
-    key: string,
-    build: string,
-    bounds: readonly [number, number, number, number],
-    worldTo?: number,
-  ) {
+  private async samples(key: string, build: string, places: readonly Sample[]) {
     const bucket = this.env.MAPS_BUCKET;
     // The archive must open with the same reader the API serves it with.
     await openArchiveUncached(this.env, key).getHeader();
@@ -245,12 +246,13 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
     const outHeader = readHeader(await readOut(0, 127));
     const srcHeader = readHeader(await read(0, 127));
     const out = [];
-    for (const t of sampleTiles(MAX_ZOOM, bounds, worldTo)) {
+    for (const t of places) {
       const id = tileId(t.z, t.x, t.y);
       const mine = await readTile(readOut, outHeader, id);
       const theirs = await readTile(read, srcHeader, id);
       out.push({
         ...t,
+        empty: theirs === null,
         found: mine !== null || theirs === null,
         same:
           (mine === null && theirs === null) ||
@@ -316,8 +318,7 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
       const { header, samples } = await this.samples(
         outKey,
         pick.build,
-        bounds,
-        WORLD_ZOOM,
+        sampleTiles(MAX_ZOOM, bounds, WORLD_ZOOM),
       );
       const problems = checkArchive({
         header,
@@ -359,7 +360,8 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
         // two minutes of its next request (src/current.ts).
         wait: () =>
           step.sleep("let the switch reach every data centre", "3 minutes"),
-        smoke: () => this.smoke(bounds, verdict.etag),
+        smoke: () =>
+          this.smoke(sampleTiles(MAX_ZOOM, bounds).slice(0, 7), verdict.etag),
         list: () => this.store().list(ARCHIVE_PREFIX),
         deleteAll: (keys) => this.store().deleteAll(keys),
         now: () => new Date(),
@@ -395,8 +397,10 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
 
   /** Fetch sample tiles through the live code, as a visitor would; returns what went wrong. */
   private async smoke(
-    bounds: readonly [number, number, number, number],
+    places: readonly Sample[],
     archiveEtag: string,
+    /** What a region's check adds: its tiles are known to hold something. */
+    region: { env?: Partial<Env>; filled?: boolean } = {},
   ): Promise<string[]> {
     const env = this.env;
     const { default: app } = await import("../index");
@@ -405,7 +409,7 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
       "",
     );
     const failures: string[] = [];
-    for (const t of sampleTiles(MAX_ZOOM, bounds).slice(0, 7)) {
+    for (const t of places) {
       const res = await app.fetch(
         new Request(`${base}/v1/tiles/${t.z}/${t.x}/${t.y}.mvt`),
         {
@@ -413,6 +417,7 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
           EDGE_CACHE: "off",
           ORIGIN_AUTH: "off",
           RATE_LIMITER: undefined,
+          ...region.env,
         },
         {
           waitUntil: () => {},
@@ -421,7 +426,7 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
         } as unknown as ExecutionContext,
       );
       await res.body?.cancel();
-      if (res.status !== 200 && res.status !== 204)
+      if (res.status !== 200 && (region.filled || res.status !== 204))
         failures.push(`${t.name} z${t.z}: ${res.status}`);
       else if (
         res.status === 200 &&
@@ -441,12 +446,126 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
   ): Promise<Record<string, unknown>> {
     if (this.env.ONDEMAND_REGIONS !== "on" || !this.env.DEMAND)
       return { skipped: "regions are off" };
-    const queued = await doStep("look for queued cells", async () => {
-      const s = await ledgerStub(this.env).state();
-      return s.pending;
+    // Places somebody is waiting for come first, and a long queue leaves the
+    // refreshing to a later run.
+    const queue = await this.buildQueued(doStep, run);
+    const built = (queue.built as string[] | undefined) ?? [];
+    return {
+      ...queue,
+      ...(await this.refreshRegions(doStep, run, CELLS_PER_RUN - built.length)),
+    };
+  }
+
+  /**
+   * Bring up to `limit` stored regions to the newest build, when they are
+   * older than the archive the main map is on. So they follow the weekly
+   * refresh, after it has been checked, and never run ahead of a failed one.
+   */
+  private async refreshRegions(
+    doStep: StepRunner,
+    run: string,
+    limit: number,
+  ): Promise<Record<string, unknown>> {
+    const refreshed: string[] = [];
+    const failed: string[] = [];
+    let build: { build: string; etag: string | null } | undefined;
+    for (let i = 0; i < limit; i++) {
+      const claim = await doStep(`find a region to refresh ${i}`, async () => {
+        const { doc } = await this.readPointer();
+        return doc?.build
+          ? ledgerStub(this.env).claimRefresh(doc.build, 6 * 3600)
+          : null;
+      });
+      if (!claim) break;
+      const cell = parseCell(claim.cell)!;
+      const bounds = cellBbox(cell);
+      const places = cellSamples(claim.cell, bounds, MAX_ZOOM);
+      const outcome = await refreshRegion(
+        doStep,
+        {
+          ledger: ledgerStub(this.env),
+          chooseBuild: async () => (build ??= await this.newestBuild(doStep)),
+          extract: async (b, key) => {
+            await this.extract(
+              doStep,
+              `refresh ${claim.cell}`,
+              b.build,
+              b.etag,
+              ringsOfCell(claim.cell),
+              `${TMP_PREFIX}${run}-${cell.x}-${cell.y}/`,
+              key,
+              { maxBytes: MAX_REGION_BYTES },
+            );
+          },
+          inspect: async (b, key) => {
+            const head = await this.env.MAPS_BUCKET.head(key);
+            if (!head) throw new Error(`${key} is missing`);
+            const { header, samples } = await this.samples(
+              key,
+              b.build,
+              places,
+            );
+            return {
+              problems: checkArchive({
+                header,
+                bytes: head.size,
+                previousBytes: claim.live.bytes,
+                maxZoom: MAX_ZOOM,
+                bounds,
+                samples,
+                minBytes: 0,
+              }),
+              etag: head.etag,
+              // Tiles the region path answers, and that hold something.
+              live: samples
+                .filter((s) => s.z >= 6 && !s.empty)
+                .map(({ name, z, x, y }) => ({ name, z, x, y })),
+            };
+          },
+          // TTL 0: the manifest as the bucket has it, not a kept copy.
+          smoke: (live, etag) =>
+            this.smoke(live, etag, {
+              env: { MANIFEST_TTL_SECONDS: "0" },
+              filled: true,
+            }),
+          buildUrl,
+        },
+        claim,
+      );
+      if (outcome.ok) {
+        refreshed.push(claim.cell);
+      } else {
+        failed.push(claim.cell);
+        // Only the last try is a failure worth an alert; the area stays on
+        // its old data, and the next build gets a fresh set of tries.
+        logEvent("maps.refresh", {
+          mode: "regions",
+          run,
+          cell: claim.cell,
+          result: outcome.gaveUp ? "failed" : "retry",
+          error: outcome.error,
+        });
+      }
+    }
+    if (refreshed.length === 0 && failed.length === 0) return {};
+    const removed = await removeReplaced(doStep, {
+      ledger: ledgerStub(this.env),
+      manifest: async () => {
+        const object = await this.env.MAPS_BUCKET.get(manifestKey(this.env));
+        return object
+          ? parseManifest(await (object as R2ObjectBody).text())
+          : null;
+      },
+      deleteAll: (keys) => this.store().deleteAll(keys),
+      now: () => Date.now(),
     });
-    if (queued === 0) return { skipped: "no cells queued" };
-    const build = await doStep("choose a build", async () => {
+    return { refreshed, notRefreshed: failed, removed: removed.length };
+  }
+
+  private async newestBuild(
+    doStep: StepRunner,
+  ): Promise<{ build: string; etag: string | null }> {
+    return doStep("choose a build", async () => {
       const res = await fetch(BUILDS_URL);
       if (!res.ok) throw new Error(`builds list answered ${res.status}`);
       const pick = pickBuild(await res.json(), { force: true });
@@ -456,6 +575,18 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
         throw new Error(`build ${pick.build} answered ${head.status}`);
       return { build: pick.build, etag: head.headers.get("ETag") };
     });
+  }
+
+  private async buildQueued(
+    doStep: StepRunner,
+    run: string,
+  ): Promise<Record<string, unknown>> {
+    const queued = await doStep("look for queued cells", async () => {
+      const s = await ledgerStub(this.env).state();
+      return s.pending;
+    });
+    if (queued === 0) return { skipped: "no cells queued" };
+    const build = await this.newestBuild(doStep);
     const built: string[] = [];
     for (let i = 0; i < CELLS_PER_RUN; i++) {
       const claim = await doStep(`claim cell ${i}`, () =>
@@ -535,7 +666,7 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
         throw err;
       }
     });
-    const built = await this.regions(doStep, run);
+    const built = await this.buildQueued(doStep, run);
     const status = await doStep("check the cell", async () =>
       ledgerStub(this.env).cellStatus(cell),
     );
@@ -568,7 +699,11 @@ export class TilesWorkflow extends WorkflowEntrypoint<Env, Params> {
         key,
       );
       const report = await doStep("compare with the build", async () => {
-        const { samples } = await this.samples(key, build, bboxOf(rings));
+        const { samples } = await this.samples(
+          key,
+          build,
+          sampleTiles(MAX_ZOOM, bboxOf(rings)),
+        );
         const head = await this.env.MAPS_BUCKET.head(key);
         return { samples, bytes: head?.size ?? 0 };
       });

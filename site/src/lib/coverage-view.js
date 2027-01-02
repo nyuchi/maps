@@ -1,11 +1,13 @@
 // The part of the world the Coverage card shows, in Web Mercator like the map
 // itself. scripts/gen-coverage-map.mjs draws the picture with these functions
-// and lib/coverage.ts draws the outlines with them, so the two always line up.
+// and lib/coverage.ts and scripts/overview.js draw the areas with them, so they
+// always line up. It is the whole inhabited world, because an area can be added
+// anywhere.
 
-const WEST = -34;
-const EAST = 150;
-const NORTH = 46;
-const SOUTH = -42;
+const WEST = -170;
+const EAST = 180;
+const NORTH = 70;
+const SOUTH = -56;
 
 /**
  * Longitude and latitude to the unit square, x east and y south.
@@ -41,3 +43,17 @@ export const HEIGHT = Math.round((bottom - top) * scale);
  * @returns {[number, number]}
  */
 export const place = (x, y) => [(x - left) * scale, (y - top) * scale];
+
+/**
+ * A map tile ("6/30/24") as a box on the drawing, or null for anything else.
+ *
+ * @param {unknown} tile
+ * @returns {{ x: number, y: number, width: number, height: number } | null}
+ */
+export function tileBox(tile) {
+  const m = /^(\d{1,2})\/(\d{1,5})\/(\d{1,5})$/.exec(String(tile));
+  if (!m) return null;
+  const n = 2 ** Number(m[1]);
+  const [x, y] = place(Number(m[2]) / n, Number(m[3]) / n);
+  return { x, y, width: scale / n, height: scale / n };
+}

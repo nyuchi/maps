@@ -90,6 +90,40 @@ ledger with `fail`, which retries with back-off and marks the cell dead after
 four attempts. The ledger's lease keeps two builders from taking the same
 cell, so the old builder can keep running until it is switched off.
 
+## Refreshing stored regions
+
+Stored regions follow the weekly refresh. Once the new main archive is live and
+checked, every region older than it is due, and the half-hourly `regions` runs
+bring them up to the newest build, up to three a run, oldest first, after any
+cell somebody is waiting for ([`src/refresh/regions.ts`](../src/refresh/regions.ts)).
+If the main refresh fails or is rolled back, the regions are not due either.
+
+Each region is on its own: a failure touches neither the main archive's pointer
+nor the next region.
+
+1. `claimRefresh` picks the region and leases it. The cell stays `done`, so the
+   map serves the old archive throughout and the demand queue does not see it.
+2. Extract into `tiles/regions/6-<x>-<y>-<build>.pmtiles`, beside the old file.
+3. Check it: MVT, gzip, zooms 0 to 14, clustered, bounds covering the cell, 80
+   to 125% of the archive it replaces, and z0, z6, z10 and z14 tiles at five
+   places in the cell byte for byte equal to the build.
+4. `completeRefresh` writes the new manifest. The edge cache key has the archive's
+   name in it, so the old tiles are retired with it.
+5. Fetch the same tiles through the Worker, reading the manifest from the bucket.
+   If one is missing or comes from another archive, or the check cannot run,
+   `revertRefresh` puts the old archive back in the manifest.
+6. Delete archives that a refresh replaced more than 14 days ago, and that the
+   manifest does not name. Nothing else under `tiles/regions/` is ever deleted.
+
+A region that fails steps 2 to 4 is tried again after 5 minutes, 30 minutes and 3
+hours, then, like one that was switched back, left on its old data until the
+next weekly build. That last failure logs `maps.refresh` with `result = failed`
+and the `cell`; an earlier one logs `result = retry`.
+
+What it costs grows with the number of regions. In January 2027 there were
+eight, 2.1 GB in all: about 2 GB read from Protomaps and written to R2 a week,
+and at most 4 GB of replaced files kept at a time. It uses no GitHub minutes.
+
 ## By hand
 
 From the dashboard (Workers & Pages, Workflows, `nyuchi-maps-tiles`, Trigger)

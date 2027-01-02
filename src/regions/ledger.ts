@@ -60,6 +60,15 @@ export interface CompleteInput {
 export type CompleteResult =
   { ok: true; manifest_version: number } | { ok: false; error: string };
 
+/** A stored region that is due a newer build. It stays live meanwhile. */
+export interface RefreshClaim {
+  lease: string;
+  cell: string;
+  attempt: number;
+  /** What the map serves for the cell now. */
+  live: { key: string; build: string; bytes: number };
+}
+
 export interface LedgerState {
   pending: number;
   building: number;
@@ -114,6 +123,14 @@ export class DemandLedger extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS day_counters(
         day TEXT NOT NULL, name TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY(day, name)) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS region_refresh(
+        cell TEXT PRIMARY KEY, target TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0, next_attempt INTEGER NOT NULL DEFAULT 0,
+        lease TEXT, lease_until INTEGER NOT NULL DEFAULT 0, last_error TEXT);
+      CREATE TABLE IF NOT EXISTS region_replaced(
+        key TEXT PRIMARY KEY, cell TEXT NOT NULL, build TEXT NOT NULL,
+        bytes INTEGER NOT NULL, maxzoom INTEGER NOT NULL, built TEXT NOT NULL,
+        replaced INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS totals(name TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
     `);
@@ -446,6 +463,30 @@ export class DemandLedger extends DurableObject<Env> {
     const checked = await this.verifyArchive(input.key, input.cell);
     if (!checked.ok) return checked;
 
+    const entry: RegionEntry = {
+      cell: input.cell,
+      key: input.key,
+      build: input.build.slice(0, 16),
+      bytes: checked.bytes,
+      maxzoom: checked.maxzoom,
+      built: new Date(now).toISOString(),
+    };
+    const published = await this.publishEntry(entry, now, input.upstream_url);
+    if (!published.ok) return published;
+    this.markDone(entry, published.manifest_version);
+    this.bump("builds_ok");
+    return published;
+  }
+
+  /**
+   * Write one cell's entry into a new version of the manifest, under a
+   * condition, so a manual edit is never overwritten.
+   */
+  private async publishEntry(
+    entry: RegionEntry,
+    now: number,
+    upstreamUrl?: string,
+  ): Promise<CompleteResult> {
     const bucket = this.env.MAPS_BUCKET;
     const mKey = manifestKey(this.env);
     const existing = await bucket.get(mKey);
@@ -461,28 +502,17 @@ export class DemandLedger extends DurableObject<Env> {
       base = parsed;
       onlyIf = { etagMatches: existing.etag };
     }
-    const entry: RegionEntry = {
-      cell: input.cell,
-      key: input.key,
-      build: input.build.slice(0, 16),
-      bytes: checked.bytes,
-      maxzoom: checked.maxzoom,
-      built: new Date(now).toISOString(),
-    };
     const next: Manifest = {
       ...base,
       version: base.version + 1,
-      updated: entry.built,
+      updated: new Date(now).toISOString(),
       regions: [
-        ...base.regions.filter((r) => r.cell !== input.cell),
+        ...base.regions.filter((r) => r.cell !== entry.cell),
         entry,
       ].sort((a, b) => a.cell.localeCompare(b.cell)),
     };
-    if (input.upstream_url) {
-      next.upstream = {
-        url: input.upstream_url,
-        build: input.build.slice(0, 16),
-      };
+    if (upstreamUrl) {
+      next.upstream = { url: upstreamUrl, build: entry.build };
     }
     const put = await bucket.put(mKey, JSON.stringify(next, null, 2), {
       httpMetadata: { contentType: "application/json" },
@@ -490,6 +520,10 @@ export class DemandLedger extends DurableObject<Env> {
     });
     if (!put) return { ok: false, error: "manifest_conflict" };
 
+    return { ok: true, manifest_version: next.version };
+  }
+
+  private markDone(entry: RegionEntry, manifestVersion: number): void {
     this.sql.exec(
       `UPDATE cells SET state = 'done', lease = NULL, key = ?, build = ?, bytes = ?, maxzoom = ?,
          built = ?, last_error = NULL WHERE cell = ?`,
@@ -500,9 +534,7 @@ export class DemandLedger extends DurableObject<Env> {
       entry.built,
       entry.cell,
     );
-    this.setMeta("manifest_version", String(next.version));
-    this.bump("builds_ok");
-    return { ok: true, manifest_version: next.version };
+    this.setMeta("manifest_version", String(manifestVersion));
   }
 
   private async verifyArchive(
@@ -540,6 +572,253 @@ export class DemandLedger extends DurableObject<Env> {
         error: `unreadable_archive: ${String(err).slice(0, 120)}`,
       };
     }
+  }
+
+  // ---- refreshing stored regions --------------------------------------------
+
+  // A stored region stays "done", and the map keeps serving it, all through a
+  // refresh: the work is tracked in tables of its own, so it cannot queue,
+  // kill or hold up a cell somebody is waiting for.
+
+  /**
+   * The next stored region older than `target`, the build the main archive is
+   * on; null when there is none to do now. A region that failed MAX_ATTEMPTS
+   * times waits for the next target.
+   */
+  claimRefresh(
+    target: string,
+    leaseSeconds: number,
+    now: number = Date.now(),
+  ): RefreshClaim | null {
+    if (!/^\d{8}$/.test(target)) return null;
+    const row = this.first<{
+      cell: string;
+      key: string;
+      build: string;
+      bytes: number;
+      attempts: number;
+    }>(
+      `SELECT c.cell, c.key, c.build, c.bytes,
+         CASE WHEN r.target = ?1 THEN r.attempts ELSE 0 END AS attempts
+       FROM cells c LEFT JOIN region_refresh r ON r.cell = c.cell
+       WHERE c.state = 'done' AND c.key IS NOT NULL AND c.build < ?1
+         AND (r.cell IS NULL OR (r.lease_until < ?2 AND
+           (r.target < ?1 OR (r.target = ?1 AND r.attempts < ?3 AND r.next_attempt <= ?2))))
+       ORDER BY c.build, c.cell LIMIT 1`,
+      target,
+      now,
+      MAX_ATTEMPTS,
+    );
+    if (!row) return null;
+    const lease = crypto.randomUUID();
+    const seconds = Math.min(
+      Math.max(Math.floor(leaseSeconds) || 0, 60),
+      MAX_LEASE_SECONDS,
+    );
+    this.sql.exec(
+      `INSERT INTO region_refresh(cell, target, attempts, next_attempt, lease, lease_until)
+       VALUES(?1, ?2, ?3, 0, ?4, ?5)
+       ON CONFLICT(cell) DO UPDATE SET target = ?2, attempts = ?3, next_attempt = 0,
+         lease = ?4, lease_until = ?5, last_error = NULL`,
+      row.cell,
+      target,
+      row.attempts + 1,
+      lease,
+      now + seconds * 1000,
+    );
+    this.bump("refresh_claims");
+    return {
+      lease,
+      cell: row.cell,
+      attempt: row.attempts + 1,
+      live: { key: row.key, build: row.build, bytes: row.bytes },
+    };
+  }
+
+  /**
+   * Put a region's new archive in the manifest, in place of the one it has.
+   * The old one is kept, for revertRefresh and for copies of the manifest that
+   * still name it, until it is dropped (replacedBefore). Idempotent.
+   */
+  async completeRefresh(input: CompleteInput): Promise<CompleteResult> {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const now = input.now ?? Date.now();
+      const old = this.entryOf(input.cell);
+      if (!old) return { ok: false, error: "unknown_cell" };
+      if (old.key === input.key) {
+        return {
+          ok: true,
+          manifest_version: Number(this.meta("manifest_version") ?? 0),
+        };
+      }
+      if (!this.holdsRefresh(input.cell, input.lease)) {
+        return { ok: false, error: "lease_mismatch" };
+      }
+      if (!regionKeyMatchesCell(input.key, input.cell)) {
+        return { ok: false, error: "bad_key" };
+      }
+      const checked = await this.verifyArchive(input.key, input.cell);
+      if (!checked.ok) return checked;
+      const entry: RegionEntry = {
+        cell: input.cell,
+        key: input.key,
+        build: input.build.slice(0, 16),
+        bytes: checked.bytes,
+        maxzoom: checked.maxzoom,
+        built: new Date(now).toISOString(),
+      };
+      const published = await this.publishEntry(entry, now, input.upstream_url);
+      if (!published.ok) return published;
+      this.markDone(entry, published.manifest_version);
+      this.setReplaced(old, now);
+      this.sql.exec(`DELETE FROM region_replaced WHERE key = ?`, entry.key);
+      this.sql.exec(
+        `UPDATE region_refresh SET lease = NULL, lease_until = 0 WHERE cell = ?`,
+        entry.cell,
+      );
+      this.bump("refreshes_ok");
+      return published;
+    });
+  }
+
+  /**
+   * A refresh did not work out: try again later, or with `gaveUp` wait for
+   * the next build. The map still serves the old archive. `key` is the archive
+   * the attempt may have written, kept on the list of files to drop.
+   */
+  failRefresh(
+    input: {
+      lease: string;
+      cell: string;
+      key: string;
+      build: string;
+      error: string;
+      permanent?: boolean;
+    },
+    now: number = Date.now(),
+  ): { ok: boolean; gaveUp?: boolean } {
+    const row = this.first<{ attempts: number }>(
+      `SELECT attempts FROM region_refresh WHERE cell = ? AND lease = ?`,
+      input.cell,
+      input.lease,
+    );
+    if (!row) return { ok: false };
+    const attempts = input.permanent ? MAX_ATTEMPTS : row.attempts;
+    const wait = BACKOFF[Math.min(attempts - 1, BACKOFF.length - 1)] ?? 300;
+    this.sql.exec(
+      `UPDATE region_refresh SET lease = NULL, lease_until = 0, attempts = ?,
+         next_attempt = ?, last_error = ? WHERE cell = ?`,
+      attempts,
+      now + wait * 1000,
+      input.error.slice(0, 300),
+      input.cell,
+    );
+    if (
+      regionKeyMatchesCell(input.key, input.cell) &&
+      this.entryOf(input.cell)?.key !== input.key
+    ) {
+      this.setReplaced(
+        {
+          cell: input.cell,
+          key: input.key,
+          build: input.build,
+          bytes: 0,
+          maxzoom: REGION_MAXZOOM,
+          built: "",
+        },
+        now,
+      );
+    }
+    this.bump("refresh_failures");
+    return { ok: true, gaveUp: attempts >= MAX_ATTEMPTS };
+  }
+
+  /**
+   * Point the manifest back at the archive `to`, which `from` replaced, and
+   * leave the cell alone until the next build. Does nothing when the cell has
+   * moved on since. Idempotent.
+   */
+  async revertRefresh(
+    input: { cell: string; from: string; to: string; error: string },
+    now: number = Date.now(),
+  ): Promise<CompleteResult> {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const live = this.entryOf(input.cell);
+      const version = Number(this.meta("manifest_version") ?? 0);
+      if (!live) return { ok: false, error: "unknown_cell" };
+      if (live.key !== input.from)
+        return { ok: true, manifest_version: version };
+      const back = this.first<Row & RegionEntry>(
+        `SELECT cell, key, build, bytes, maxzoom, built FROM region_replaced
+         WHERE key = ? AND cell = ?`,
+        input.to,
+        input.cell,
+      );
+      if (!back) return { ok: false, error: "nothing_to_go_back_to" };
+      const published = await this.publishEntry(back, now);
+      if (!published.ok) return published;
+      this.markDone(back, published.manifest_version);
+      this.sql.exec(`DELETE FROM region_replaced WHERE key = ?`, back.key);
+      this.setReplaced(live, now);
+      this.sql.exec(
+        `UPDATE region_refresh SET attempts = ?, last_error = ? WHERE cell = ?`,
+        MAX_ATTEMPTS,
+        input.error.slice(0, 300),
+        input.cell,
+      );
+      this.bump("refreshes_reverted");
+      return published;
+    });
+  }
+
+  /** Region archives the manifest stopped naming before `before` (ms). */
+  replacedBefore(before: number): string[] {
+    return this.all<{ key: string }>(
+      `SELECT key FROM region_replaced WHERE replaced < ?
+         AND key NOT IN (SELECT key FROM cells WHERE key IS NOT NULL)
+       ORDER BY key LIMIT 500`,
+      before,
+    ).map((r) => r.key);
+  }
+
+  /** These archives are gone from the bucket. */
+  forgetReplaced(keys: string[]): void {
+    for (const key of keys) {
+      this.sql.exec(`DELETE FROM region_replaced WHERE key = ?`, key);
+    }
+  }
+
+  private holdsRefresh(cell: string, lease: string): boolean {
+    return (
+      this.first(
+        `SELECT 1 AS n FROM region_refresh WHERE cell = ? AND lease = ?`,
+        cell,
+        lease,
+      ) !== null
+    );
+  }
+
+  /** What the manifest says about a stored cell. */
+  private entryOf(cell: string): RegionEntry | null {
+    return this.first<Row & RegionEntry>(
+      `SELECT cell, key, build, bytes, maxzoom, built FROM cells
+       WHERE cell = ? AND state = 'done' AND key IS NOT NULL`,
+      cell,
+    );
+  }
+
+  private setReplaced(old: RegionEntry, now: number): void {
+    this.sql.exec(
+      `INSERT OR REPLACE INTO region_replaced(key, cell, build, bytes, maxzoom, built, replaced)
+       VALUES(?, ?, ?, ?, ?, ?, ?)`,
+      old.key,
+      old.cell,
+      old.build,
+      old.bytes,
+      old.maxzoom,
+      old.built,
+      now,
+    );
   }
 
   // ---- state -------------------------------------------------------------
