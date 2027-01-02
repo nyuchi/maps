@@ -2,7 +2,6 @@
 // third-party host. MapLibre GL JS is the vendored copy (see
 // scripts/build-web.mjs); the dashboard theme switch drives light and dark.
 import {
-  GeolocateControl,
   Map as MapLibreMap,
   NavigationControl,
   ScaleControl,
@@ -16,6 +15,7 @@ import {
   tileExtension,
 } from "./tilejson.js";
 import { CANNOT_DRAW, canDraw } from "./can-draw.js";
+import { FIND_LOCALE, findButtons } from "./map-buttons.js";
 
 // Where the map opens: from Dakar in the west to the eastern edge of Indonesia,
 // Cape Agulhas to Bizerte, so both areas the archive covers are in view. The
@@ -79,6 +79,7 @@ const map = new MapLibreMap({
   fitBoundsOptions: { padding: 24 },
   maxPitch: 0,
   hash: true,
+  locale: FIND_LOCALE,
   // Credits come from the TileJSON the style points at; the page adds none.
   attributionControl: { compact: true },
 });
@@ -98,15 +99,8 @@ closeCredits();
 // first goes idle.
 map.once("idle", closeCredits);
 
-map.addControl(new NavigationControl({ visualizePitch: false }), "top-right");
-map.addControl(
-  new GeolocateControl({
-    positionOptions: { enableHighAccuracy: true },
-    fitBoundsOptions: { maxZoom: 14 },
-    showAccuracyCircle: false,
-  }),
-  "top-right",
-);
+map.addControl(new NavigationControl({ showCompass: false }), "top-right");
+map.addControl(findButtons(14).control, "top-right");
 map.addControl(new ScaleControl({ maxWidth: 120 }), "bottom-left");
 
 map.on("load", () => {

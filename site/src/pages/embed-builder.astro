@@ -43,12 +43,12 @@ const TOWNS = [
       <h2 class="text-body font-semibold">1. Mark your place</h2>
       <div class="max-w-xs"><FormField name="near" label="Go to a town first" as="select" emptyOption="Choose a town" options={TOWNS} /></div>
       {/* Two lines on a phone, whatever it says, so the map does not move under a finger. */}
-      <p id="place-note" class="min-h-[3em] text-body-sm lg:min-h-0" role="status">Tap the map where your place is.<span class="hidden pointer-coarse:inline"> Move the map with two fingers.</span></p>
+      <p id="place-note" class="min-h-[3em] text-body-sm lg:min-h-0" role="status">Tap the map where your place is.<span class="hidden pointer-coarse:inline"> Two fingers move or turn it.</span></p>
       <div class="maps-frame maps-pick-frame">
         <div id="picker" class="map-canvas" role="region" aria-label="Mark your place" aria-describedby="picker-keys"></div>
         <noscript><p class="maps-status">Marking a place needs JavaScript.</p></noscript>
       </div>
-      <p id="picker-keys" class="sr-only">With a keyboard: move the map with the arrow keys, zoom with plus and minus, and press Enter to mark the middle of the map.</p>
+      <p id="picker-keys" class="sr-only">With a keyboard: move the map with the arrow keys, zoom with plus and minus, turn it with Shift and the left or right arrow, and press Enter to mark the middle of the map.</p>
       <div class="flex flex-wrap items-center gap-[9px]">
         <Button name="mark-middle" variant="outline">Mark the middle of the map</Button>
         <span id="to-code" hidden><Button href="#copy-code">Go to the code</Button></span>
