@@ -3,6 +3,9 @@
 // The Worker answers this path itself and sends its frame-ancestors policy
 // (any site may embed it, src/web.ts). Nothing in the address changes that
 // policy, and no parameter hides the credits.
+// The referrer tag comes before anything that loads: requests name this site,
+// not this page's address, which holds the centre, pins and label
+// (REFERRER_POLICY in src/web.ts).
 import "../styles/global.css";
 import { MAPLIBRE_BASE } from "../lib/maplibre";
 ---
@@ -10,6 +13,7 @@ import { MAPLIBRE_BASE } from "../lib/maplibre";
 <html lang="en-GB">
   <head>
     <meta charset="utf-8" />
+    <meta name="referrer" content="strict-origin" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="robots" content="noindex" />
     <meta name="color-scheme" content="light dark" />

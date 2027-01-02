@@ -69,7 +69,7 @@ pub async fn serve(
             policy::CACHE_HTML,
             vec![
                 ("Content-Security-Policy", policy::EMBED_CSP.into()),
-                ("Referrer-Policy", "no-referrer".into()),
+                ("Referrer-Policy", policy::REFERRER_POLICY.into()),
                 (
                     "Permissions-Policy",
                     policy::EMBED_PERMISSIONS_POLICY.into(),

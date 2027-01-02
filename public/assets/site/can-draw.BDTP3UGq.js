@@ -1,1 +1,0 @@
-var e=`This browser cannot draw the map. Update it, turn on graphics acceleration, or try another browser.`;function t(){try{let e=document.createElement(`canvas`).getContext(`webgl2`);return e?.getExtension(`WEBGL_lose_context`)?.loseContext(),!!e}catch{return!1}}export{t as n,e as t};

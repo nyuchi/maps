@@ -9,7 +9,7 @@ import {
   NavigationControl,
   ScaleControl,
 } from "maplibre-gl";
-import { CANNOT_DRAW, canDraw } from "./can-draw.js";
+import { CANNOT_DRAW, canDraw, placeInWords } from "./can-draw.js";
 
 const AREA_FRAME = [
   [-18.0, -35.5],
@@ -52,6 +52,9 @@ const options = {
   style: styleUrl(styleName),
   maxPitch: 0,
   attributionControl: { compact: true },
+  // MapLibre sends this page's address with each request, its worker too, where
+  // the page's own referrer policy does not reach. The origin is enough.
+  transformRequest: (url) => ({ url, referrerPolicy: "strict-origin" }),
 };
 if (centre) {
   options.center = centre;
@@ -72,11 +75,25 @@ const mapEl = document.getElementById("map");
 mapEl.setAttribute("aria-label", label || "Map");
 if (label) document.title = `${label} · Nyuchi Maps`;
 
-if (!canDraw()) {
-  const note = document.getElementById("status");
-  note.textContent = CANNOT_DRAW;
+const markers = (params.get("markers") ?? "")
+  .split("|")
+  .filter(Boolean)
+  .slice(0, MAX_MARKERS)
+  .map(lngLat)
+  .filter(Boolean);
+
+const note = document.getElementById("status");
+function say(why) {
+  const place = placeInWords({
+    label,
+    centre: centre && { lng: centre[0], lat: centre[1] },
+    markers: markers.map(([lng, lat]) => ({ lng, lat })),
+  });
+  note.textContent = place ? `${why} ${place}` : why;
   note.hidden = false;
 }
+const drawable = canDraw();
+if (!drawable) say(CANNOT_DRAW);
 
 const map = new MapLibreMap(options);
 if (params.get("controls") !== "0") {
@@ -84,13 +101,18 @@ if (params.get("controls") !== "0") {
 }
 map.addControl(new ScaleControl({ maxWidth: 100 }), "bottom-left");
 
-for (const text of (params.get("markers") ?? "")
-  .split("|")
-  .filter(Boolean)
-  .slice(0, MAX_MARKERS)) {
-  const point = lngLat(text);
-  if (point) new Marker({ color: "#b8860b" }).setLngLat(point).addTo(map);
-}
+for (const point of markers)
+  new Marker({ color: "#b8860b" }).setLngLat(point).addTo(map);
+
+// A missing tile later on is normal; only speak when the map never drew.
+let loaded = false;
+map.on("load", () => {
+  loaded = true;
+  note.hidden = true;
+});
+map.on("error", () => {
+  if (drawable && !loaded) say("The map could not load.");
+});
 
 // The credits start closed behind the (i), as on the Explorer.
 function closeCredits() {

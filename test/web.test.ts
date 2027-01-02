@@ -184,10 +184,10 @@ describe("loading the map early", () => {
     // Nothing chosen: the visitor's own setting decides, as in embed.js.
     const open = (await call("/explorer/", env)).headers.get("Link")!;
     expect(open).toContain(
-      '</v1/styles/light.json>; rel=preload; as=fetch; crossorigin; media="(prefers-color-scheme: light)"',
+      '</v1/styles/light.json>; rel=preload; as=fetch; crossorigin; referrerpolicy=strict-origin; media="(prefers-color-scheme: light)"',
     );
     expect(open).toContain(
-      '</v1/styles/dark.json>; rel=preload; as=fetch; crossorigin; media="(prefers-color-scheme: dark)"',
+      '</v1/styles/dark.json>; rel=preload; as=fetch; crossorigin; referrerpolicy=strict-origin; media="(prefers-color-scheme: dark)"',
     );
     expect((await call("/embed/", env)).headers.get("Link")).toBe(open);
     for (const path of PAGES.filter((p) => p !== "/explorer/")) {
@@ -259,6 +259,22 @@ describe("GET /embed/ (stubbed assets)", () => {
       "cross-origin",
     );
     expect(res.headers.get("Permissions-Policy")).toContain("geolocation=()");
+  });
+
+  it("keeps its address, with the centre, pins and label, out of its requests", async () => {
+    // The live site's header is overridden, so each of these has to say it.
+    const res = await call("/embed/", envWithAssets());
+    expect(res.headers.get("Referrer-Policy")).toBe("strict-origin");
+    for (const link of res.headers.get("Link")!.split(", ")) {
+      expect(link).toContain("; referrerpolicy=strict-origin");
+    }
+    expect(embedJs).toMatch(
+      /transformRequest: \(url\) => \(\{ url, referrerPolicy: "strict-origin" \}\)/,
+    );
+    const html = await (await SELF.fetch(`${ORIGIN}/embed/`)).text();
+    const tag = html.indexOf('<meta name="referrer" content="strict-origin">');
+    expect(tag).toBeGreaterThan(0);
+    expect(tag).toBeLessThan(html.search(/<(link|script)\b/));
   });
 
   it("does not depend on ALLOWED_ORIGINS", async () => {
@@ -557,6 +573,7 @@ describe("what the pages say", () => {
   it("says what is recorded, and is linked from every page", async () => {
     const { text } = await get("/privacy/");
     expect(text).toContain("kept for 7 days");
+    expect(text).toContain("but the log does not keep them");
     expect(text).toContain("10,000 requests a minute");
     expect(text).toContain("support@nyuchi.com");
     for (const path of PAGES) {

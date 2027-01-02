@@ -5,6 +5,8 @@ import embedJs from "../site/src/scripts/embed.js?raw";
 import pickerJs from "../site/src/scripts/place-picker.js?raw";
 // @ts-expect-error plain JavaScript, the page's own module: no types.
 import * as snippet from "../site/src/scripts/snippet.js";
+// @ts-expect-error plain JavaScript, the page's own module: no types.
+import { placeInWords } from "../site/src/scripts/can-draw.js";
 
 // The Embed builder: the code it writes, and the promises its page makes.
 
@@ -158,5 +160,25 @@ describe("the map for marking a place", () => {
     expect(res.headers.get("Permissions-Policy")).toContain(
       "geolocation=(self)",
     );
+  });
+});
+
+describe("a map that cannot start", () => {
+  const harare = { lng: 31.0522, lat: -17.8292 };
+
+  it("says the place in words: pins first, else the centre, latitude first", () => {
+    expect(
+      placeInWords({ label: "Our shop", centre: harare, markers: [harare] }),
+    ).toBe("Our shop. Marked at -17.8292, 31.0522 (latitude, longitude).");
+    expect(placeInWords({ centre: harare })).toBe(
+      "Centred on -17.8292, 31.0522 (latitude, longitude).",
+    );
+    expect(placeInWords({})).toBe("");
+  });
+
+  it("names five pins at most and counts the rest", () => {
+    const words = placeInWords({ markers: Array(7).fill(harare) });
+    expect(words.match(/-17\.8292/g)).toHaveLength(5);
+    expect(words).toContain("and 2 more");
   });
 });

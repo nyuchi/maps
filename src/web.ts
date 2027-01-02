@@ -61,6 +61,19 @@ export const EMBED_CSP = [
   "frame-ancestors *",
 ].join("; ");
 
+/**
+ * What a map page tells this service about itself: its origin, never its
+ * address. An embed's address holds its centre, pins and label, and the request
+ * log keeps the Referer. The origin stays, because usage counting reads it
+ * (src/usage.ts).
+ *
+ * Cloudflare's "Add security headers" setting replaces the header on the live
+ * site with `same-origin`, which sends the whole address, so the embed page
+ * also says it in a meta tag, its script on every map request, and
+ * `mapPreloads` on every early one.
+ */
+export const REFERRER_POLICY = "strict-origin";
+
 /** The HTML names hashed assets, so a short life is enough and safe. */
 export const CACHE_HTML = "public, max-age=60, must-revalidate";
 /** Content-addressed (hash or version in the path): never changes. */
@@ -105,7 +118,7 @@ export function mapPreloads(style: string | null, lang: string | null): string {
   const validLang = lang ? parseLang(lang) : null;
   const query = validLang ? `?lang=${validLang}` : "";
   const preload = (href: string, media = "") =>
-    `<${href}>; rel=preload; as=fetch; crossorigin${media}`;
+    `<${href}>; rel=preload; as=fetch; crossorigin; referrerpolicy=${REFERRER_POLICY}${media}`;
   return [
     preload("/v1/tiles.json"),
     ...(only ? [only] : ["light", "dark"]).map((name) =>
@@ -162,7 +175,7 @@ export function embedPage(c: Ctx): Promise<Response> {
       c.req.query("lang") ?? null,
     ),
     "Content-Security-Policy": EMBED_CSP,
-    "Referrer-Policy": "no-referrer",
+    "Referrer-Policy": REFERRER_POLICY,
     "Permissions-Policy":
       "geolocation=(), camera=(), microphone=(), payment=(), usb=()",
     "Cross-Origin-Resource-Policy": "cross-origin",
