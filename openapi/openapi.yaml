@@ -63,6 +63,24 @@ paths:
           content:
             application/json:
               schema: {type: object}
+  /coverage.json:
+    get:
+      tags: [Operations]
+      operationId: getCoverage
+      summary: What is stored in full, and how old its data is.
+      description: |
+        For this site's Coverage card. It is not part of the versioned API and
+        may change; a map needs only the TileJSON.
+      responses:
+        "200":
+          description: The main areas and the areas added on demand.
+          headers:
+            ETag: {$ref: "#/components/headers/ETag"}
+            Cache-Control: {$ref: "#/components/headers/CacheControl"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Coverage"}
+        "304": {$ref: "#/components/responses/NotModified"}
   /v1/tiles.json:
     get:
       tags: [Tiles]
@@ -328,6 +346,34 @@ components:
       required: [error]
       properties:
         error: {type: string}
+    Coverage:
+      description: |
+        What is stored down to streets and buildings, with the date of the
+        map data. A date is null when it is not known.
+      type: object
+      required: [main, added]
+      properties:
+        main:
+          type: object
+          description: The main areas, refreshed together every week.
+          required: [build]
+          properties:
+            build: {type: [string, "null"], format: date}
+        added:
+          type: array
+          description: The areas added on demand, refreshed after the main ones.
+          items:
+            type: object
+            required: [tile, build, bytes]
+            properties:
+              tile:
+                type: string
+                description: The zoom 6 tile the area fills, as z/x/y.
+              build: {type: [string, "null"], format: date}
+              bytes: {type: integer}
+      example:
+        main: {build: "2026-12-27"}
+        added: [{tile: 6/30/24, build: "2026-12-27", bytes: 242703234}]
     TileJSON:
       description: TileJSON 3.0.0.
       type: object

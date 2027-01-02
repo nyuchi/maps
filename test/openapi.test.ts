@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { StubBucket, call, makeEnv } from "./helpers";
 
 const EXPECTED_PATHS = [
+  "/coverage.json",
   "/health",
   "/openapi.json",
   "/v1/fonts/{stack}/{range}.pbf",

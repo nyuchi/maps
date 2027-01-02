@@ -11,6 +11,7 @@
 
 pub mod allowlist;
 pub mod cors;
+pub mod coverage;
 pub mod credits;
 pub mod current;
 pub mod grid;

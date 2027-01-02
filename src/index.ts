@@ -36,10 +36,12 @@ import {
   type Classification,
 } from "./regions/manifest";
 import { cors } from "./cors";
+import { coverage } from "./coverage";
 import { usage } from "./usage";
 import { originAuth } from "./originauth";
 import {
   CACHE_ASSET,
+  CACHE_COVERAGE,
   CACHE_EMPTY,
   CACHE_MISS,
   CACHE_TILE,
@@ -131,6 +133,11 @@ export function createApp(
     openapiJson ??= parseYaml(openapiYaml as string);
     return jsonResponse(c, openapiJson, CACHE_ASSET);
   });
+
+  // What is stored and how old it is, for the dashboard's Coverage card.
+  app.get("/coverage.json", async (c) =>
+    jsonResponse(c, await coverage(c.env), CACHE_COVERAGE),
+  );
 
   // The region builder's calls: bearer token, 404 until BUILDER_TOKEN is set.
   app.route("/internal/v1/regions", internal);

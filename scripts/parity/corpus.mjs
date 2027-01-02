@@ -17,6 +17,8 @@ export function corpus({ sign, builderToken, authMode, prod = false }) {
   for (const p of [
     "/health",
     "/openapi.json",
+    "/coverage.json",
+    "/coverage",
     "/health/",
     "/nope",
     "/v1",
@@ -56,6 +58,8 @@ export function corpus({ sign, builderToken, authMode, prod = false }) {
   get("/embed/?style=%3Cx%3E&lang=EN");
   get("/embed/", { Origin: ORIGIN_OK });
   get("/openapi.json", { "If-None-Match": "*" });
+  get("/coverage.json", { "If-None-Match": "*" });
+  get("/coverage.json", { Origin: ORIGIN_BAD });
 
   // TileJSON.
   get("/v1/tiles.json");

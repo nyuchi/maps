@@ -11,6 +11,8 @@ export const CACHE_MISS = "public, max-age=300, s-maxage=3600";
 /** Styles, TileJSON, sprites, fonts: change on our releases only. */
 export const CACHE_ASSET =
   "public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400";
+/** What is stored: an area can be added or refreshed at any time. */
+export const CACHE_COVERAGE = "public, max-age=300";
 export const NO_STORE = "no-store";
 
 export function baseUrl(env: Env, requestUrl: string): string {

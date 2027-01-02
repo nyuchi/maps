@@ -1,6 +1,6 @@
 # Nyuchi Maps
 
-> Vector base map for Africa (with Madagascar and the nearby islands) and South East Asia, built from OpenStreetMap data. Any website or app can use it straight from the browser: no key, no sign-up and no list to join.
+> Vector base map for Africa (with Madagascar and the nearby islands) and South East Asia, built from OpenStreetMap data. Any website or app can use it straight from the browser: no key, no sign-up and no list to join. Both areas go down to streets and buildings; so do some smaller areas elsewhere, added on demand. Everywhere else the map stops at coasts, countries and large cities (zoom 5). The map data is renewed every week.
 
 Base URL: https://maps.nyuchi.com/v1
 
@@ -23,6 +23,7 @@ Base URL: https://maps.nyuchi.com/v1
 - /v1/fonts/{stack}/{range}.pbf: glyphs
 - /v1/sprites/{name}.json, /v1/sprites/{name}.png (and @2x): icons
 - /health: liveness
+- /coverage.json: what is stored in full and the date of its map data (each added area is one zoom 6 tile). For information; it may change
 
 ## Access
 

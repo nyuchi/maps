@@ -454,6 +454,15 @@ describe("the built pages (real assets in workerd)", () => {
     };
     const label = text.match(/aria-label="(Map with the stored areas[^"]+)"/)!;
     for (const f of features) expect(label[1]).toContain(f.properties.name);
+    // The script fills these in from /coverage.json.
+    for (const name of ["stored", "edges", "added"])
+      expect(text.split(`data-coverage="${name}"`), name).toHaveLength(2);
+    expect(text.split('data-coverage="main-date"')).toHaveLength(
+      features.length + 1,
+    );
+    const src = text.match(/src="(\/assets\/site\/index[^"]+\.js)"/)![1]!;
+    const code = await (await SELF.fetch(`${ORIGIN}${src}`)).text();
+    expect(code).toContain("/coverage.json");
   });
 
   it("is the Explorer: a map region, a status line and the pinned MapLibre", async () => {
