@@ -61,9 +61,15 @@ function showStatus(message) {
 }
 
 if (!canDraw()) {
-  // Trying again cannot help, so no button.
+  // Trying again cannot help, so no button. A copied link still names its
+  // place (#zoom/latitude/longitude), so the readout gives it.
   retry.hidden = true;
   showStatus(CANNOT_DRAW);
+  const [zoom, lat, lng] = location.hash.slice(1).split("/").map(Number);
+  readout.textContent =
+    Number.isFinite(zoom) && Number.isFinite(lat) && Number.isFinite(lng)
+      ? `${lat.toFixed(4)}, ${lng.toFixed(4)} at zoom ${zoom.toFixed(1)}`
+      : "Not available";
 }
 
 const map = new MapLibreMap({

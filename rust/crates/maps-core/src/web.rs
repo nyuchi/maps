@@ -16,6 +16,11 @@ pub const CSP: &str = "default-src 'none'; script-src 'self' https://static.clou
 /// `/v1` routes under the same rate limit. Mirrors `EMBED_CSP` in `src/web.ts`.
 pub const EMBED_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; manifest-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors *";
 
+/// What a map page tells this service about itself: its origin, never its
+/// address, which holds an embed's centre, pins and label (mirrors
+/// `REFERRER_POLICY` in `src/web.ts`).
+pub const REFERRER_POLICY: &str = "strict-origin";
+
 /// The HTML names hashed assets, so a short life is enough and safe.
 pub const CACHE_HTML: &str = "public, max-age=60, must-revalidate";
 /// Content-addressed (hash or version in the path): never changes.
@@ -80,7 +85,9 @@ pub fn map_preloads(style: Option<&str>, lang: Option<&str>) -> String {
         .filter(|l| !l.is_empty())
         .and_then(|l| parse_lang(Some(l)))
         .map_or_else(String::new, |l| format!("?lang={l}"));
-    let mut links = vec!["</v1/tiles.json>; rel=preload; as=fetch; crossorigin".to_string()];
+    let mut links = vec![format!(
+        "</v1/tiles.json>; rel=preload; as=fetch; crossorigin; referrerpolicy={REFERRER_POLICY}"
+    )];
     for name in only.map_or(vec!["light", "dark"], |o| vec![o]) {
         let media = if only.is_some() {
             String::new()
@@ -88,7 +95,7 @@ pub fn map_preloads(style: Option<&str>, lang: Option<&str>) -> String {
             format!("; media=\"(prefers-color-scheme: {name})\"")
         };
         links.push(format!(
-            "</v1/styles/{name}.json{query}>; rel=preload; as=fetch; crossorigin{media}"
+            "</v1/styles/{name}.json{query}>; rel=preload; as=fetch; crossorigin; referrerpolicy={REFERRER_POLICY}{media}"
         ));
     }
     links.join(", ")
@@ -128,12 +135,12 @@ mod tests {
     fn preloads_follow_the_address() {
         assert_eq!(
             map_preloads(Some("dark"), Some("sw")),
-            "</v1/tiles.json>; rel=preload; as=fetch; crossorigin, \
-             </v1/styles/dark.json?lang=sw>; rel=preload; as=fetch; crossorigin"
+            "</v1/tiles.json>; rel=preload; as=fetch; crossorigin; referrerpolicy=strict-origin, \
+             </v1/styles/dark.json?lang=sw>; rel=preload; as=fetch; crossorigin; referrerpolicy=strict-origin"
         );
         let open = map_preloads(Some("<x>"), Some("en>; rel=x"));
         assert_eq!(open, map_preloads(None, None));
-        assert!(open.contains("light.json>; rel=preload; as=fetch; crossorigin; media=\"(prefers-color-scheme: light)\""));
+        assert!(open.contains("light.json>; rel=preload; as=fetch; crossorigin; referrerpolicy=strict-origin; media=\"(prefers-color-scheme: light)\""));
         assert!(open.contains("dark.json>"));
     }
 

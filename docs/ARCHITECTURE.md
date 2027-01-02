@@ -214,7 +214,12 @@ the dashboard's without `frame-src` and the analytics script, and with
 `frame-ancestors *`. The page is a
 read-only map with no forms, sign-in or credentials, so there is nothing to
 click-jack, and the tiles it loads are the same open `/v1` routes under the
-same per-IP rate limit. The policy is a constant: nothing in the request
+same per-IP rate limit. Its address holds the centre, pins and label, and a
+browser would repeat that address in the `Referer` of every tile request, which
+the request log keeps. So it sends its origin only (`REFERRER_POLICY`), said in
+four places because Cloudflare's "Add security headers" setting overrides the
+header on the live site: the header, a meta tag, the early-load links and
+MapLibre's `transformRequest`, which also covers its worker. The policy is a constant: nothing in the request
 (query, headers, referrer) changes it. The credits
 are MapLibre's attribution control reading the TileJSON; no parameter hides it.
 
